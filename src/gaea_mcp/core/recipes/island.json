@@ -1,0 +1,208 @@
+{
+ "name": "island",
+ "title": "Island",
+ "about": "mountainous island in the sea",
+ "words": [
+  "island",
+  "tropical",
+  "atoll",
+  "coast",
+  "archipelago"
+ ],
+ "based_on": "capture missing_1 (Island), Canyon River with Sea (Sea)",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 44046,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "i.Seed",
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "size": {
+   "type": "float",
+   "default": 0.8,
+   "min": 0.2,
+   "max": 1.0,
+   "targets": [
+    "i.Size"
+   ],
+   "about": "Island Size"
+  },
+  "height": {
+   "type": "float",
+   "default": 1.5,
+   "min": 0.5,
+   "max": 3.0,
+   "targets": [
+    "m.Height"
+   ],
+   "about": "Mountain Height"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 15.0,
+   "min": 2.0,
+   "max": 75.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration"
+  },
+  "sea_level": {
+   "type": "float",
+   "default": 0.08,
+   "min": 0.01,
+   "max": 0.5,
+   "targets": [
+    "s.Level"
+   ],
+   "about": "Sea Level"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "Mountain",
+    "params": {
+     "Scale": 1.2
+    }
+   },
+   {
+    "id": "i",
+    "type": "Island"
+   },
+   {
+    "id": "x",
+    "type": "Combine",
+    "params": {
+     "Mode": "Multiply",
+     "Ratio": 1.0
+    }
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2"
+   },
+   {
+    "id": "s",
+    "type": "Sea"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "Library": "Green",
+     "LibraryItem": 97
+    }
+   },
+   {
+    "id": "d",
+    "type": "Tint",
+    "name": "WaterTint",
+    "params": {
+     "Start": [
+      0.18447499,
+      0.36130682,
+      0.3915725
+     ],
+     "End": [
+      0.030713445,
+      0.107023105,
+      0.10224174
+     ]
+    }
+   },
+   {
+    "id": "wc",
+    "type": "Combine",
+    "name": "WaterColor",
+    "params": {
+     "Ratio": 1.0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "x"
+   },
+   {
+    "from": "i",
+    "to": "x",
+    "to_port": "Input2"
+   },
+   {
+    "from": "x",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "s"
+   },
+   {
+    "from": "s",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   },
+   {
+    "from": "c",
+    "to": "wc"
+   },
+   {
+    "from": "s",
+    "from_port": "Depth",
+    "to": "d"
+   },
+   {
+    "from": "d",
+    "to": "wc",
+    "to_port": "Input2"
+   },
+   {
+    "from": "s",
+    "from_port": "Water",
+    "to": "wc",
+    "to_port": "Mask"
+   }
+  ],
+  "exports": [
+   {
+    "node": "s",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "wc",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Never part of the repository: local data, logs, Gaea files
+/workspace/
+/logs/
+/data/
+*.terrain
+*.log
+.env

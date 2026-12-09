@@ -1,0 +1,1856 @@
+{
+ "meta": {
+  "format": 1,
+  "gaea_version": "2.3.0.1",
+  "about": "node facts learned from Gaea-saved files and test builds; merged with the user's own install by gaea_mcp.setup"
+ },
+ "node_tail": ["Id", "Version", "Name", "NodeSize", "Position", "StateOverride", "GraphIndex", "RenderIntentOverride", "SaveDefinition", "Ports", "Modifiers"],
+ "port_keys": ["Name", "DisplayName", "Type", "Record", "IsExporting", "Parent", "PortalState"],
+ "modifier_tail": ["Name", "Parent", "HasUI", "Intrinsic", "Order"],
+ "nodes": {
+  "AO": {
+   "type": "QuadSpinner.Gaea.Nodes.AO, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Quality": {"json": "str", "sample": "High", "n": 1, "gui": "Quality", "type": "enum"}, "Enhance": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Enhance", "type": "float"}}
+  },
+  "Accumulator": {
+   "type": "QuadSpinner.Gaea.Nodes.Accumulator, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "DebrisColor", "n": 3, "gui": "Type", "type": "enum"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Adjust": {
+   "type": "QuadSpinner.Gaea.Nodes.Adjust, Gaea.Nodes",
+   "version": null,
+   "instances": 22,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Mask", "In"]]}],
+   "params": {"Multiply": {"json": "float", "sample": 1.4022889, "n": 1, "gui": "Multiply", "type": "float"}, "Shaper": {"json": "float", "sample": 0.44698006, "n": 6, "gui": "Shaper", "type": "float"}, "Clamp": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Clamp", "type": "float2", "proof": "swarm"}, "Clip": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Clip", "type": "float2", "proof": "swarm"}, "Drop": {"json": "bool", "sample": true, "n": 1, "gui": "Drop", "type": "bool"}, "Autolevel": {"json": "bool", "sample": true, "n": 6, "gui": "Autolevel", "type": "bool"}, "Equalize": {"json": "bool", "sample": true, "n": 7, "gui": "Equalize", "type": "bool"}, "Strong": {"json": "bool", "sample": true, "n": 4, "gui": "Strong", "type": "bool"}, "Invert": {"json": "bool", "sample": true, "n": 3, "gui": "Invert", "type": "bool"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small", "Standard"], "RenderIntentOverride": ["Mask"]}
+  },
+  "Anastomosis": {
+   "type": "QuadSpinner.Gaea.Nodes.Anastomosis, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"]],
+   "params": {"Impact": {"json": "float", "sample": 0.8767457, "n": 1, "gui": "Impact", "type": "float"}, "Width": {"json": "float", "sample": 0.79295224, "n": 1, "gui": "Width", "type": "float"}, "Depth": {"json": "float", "sample": 0.7481325, "n": 1, "gui": "Depth", "type": "float"}, "Downcutting": {"json": "str", "sample": "Riversx2", "n": 1, "gui": "Downcutting", "type": "enum"}, "SmoothEdges": {"json": "bool", "sample": false, "n": 0, "gui": "Smooth Edges", "type": "bool", "proof": "swarm"}}
+  },
+  "Angle": {
+   "type": "QuadSpinner.Gaea.Nodes.Angle, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Azimuth": {"json": "float", "sample": 136.11243, "n": 1, "gui": "Azimuth", "type": "float"}, "Range": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Range", "type": "float2", "proof": "swarm"}, "Falloff": {"json": "float", "sample": 0.4857934, "n": 1, "gui": "Falloff", "type": "float"}}
+  },
+  "Aperture": {
+   "type": "QuadSpinner.Gaea.Nodes.Aperture, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Mode": {"json": "str", "sample": "Erosion", "n": 1, "gui": "Mode", "type": "enum"}, "Size": {"json": "float", "sample": 0.049082223, "n": 1, "gui": "Size", "type": "float"}, "Shape": {"json": "str", "sample": "Polygon", "n": 0, "gui": "Shape", "type": "enum", "proof": "swarm"}, "Antialiased": {"json": "bool", "sample": false, "n": 0, "gui": "Antialiased", "type": "bool", "proof": "swarm"}}
+  },
+  "Autolevel": {
+   "type": "QuadSpinner.Gaea.Nodes.Autolevel, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {},
+   "extra": {"NodeSize": ["Standard"], "RenderIntentOverride": ["Mask"]}
+  },
+  "BlobRemover": {
+   "type": "QuadSpinner.Gaea.Nodes.BlobRemover, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Range": {"json": "float", "sample": 0.325777, "n": 1, "gui": "Range", "type": "float"}, "EnforceQuantization": {"json": "bool", "sample": true, "n": 1, "gui": "Enforce Quantization", "type": "bool"}}
+  },
+  "Blur": {
+   "type": "QuadSpinner.Gaea.Nodes.Blur, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Radius": {"json": "float", "sample": 0.055601377, "n": 1, "gui": "Radius", "type": "float"}}
+  },
+  "Bomber": {
+   "type": "QuadSpinner.Gaea.Nodes.Bomber, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Inhibition", "In"], ["Input2", "In, Required"]],
+   "params": {"Iterations": {"json": "int", "sample": 3, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "PortCount": {"json": "int", "sample": 3, "n": 1}, "Multiplier": {"json": "float", "sample": 21.594227, "n": 1, "gui": "Multiplier", "type": "float"}, "Size": {"json": "object", "sample": {"X": 0.35, "Y": 0.9}, "n": 0, "keys": ["X", "Y"], "gui": "Size", "type": "float2", "proof": "swarm"}, "SizeDistribution": {"json": "float", "sample": 0.25, "n": 0, "gui": "Size Distribution", "type": "float", "proof": "swarm"}, "Rotation": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Rotation", "type": "float2", "proof": "swarm"}, "VariableHeight": {"json": "bool", "sample": true, "n": 0, "gui": "Variable Height", "type": "bool", "proof": "swarm"}, "Distribution": {"json": "str", "sample": "Grid", "n": 1, "gui": "Distribution", "type": "enum"}, "Seed": {"json": "int", "sample": 3277, "n": 1, "gui": "Seed", "type": "int"}, "FadeEdges": {"json": "bool", "sample": true, "n": 0, "gui": "Fade Edges", "type": "bool", "proof": "swarm"}, "BlendMode": {"json": "str", "sample": "Blend", "n": 0, "gui": "Blend Mode", "type": "enum", "proof": "swarm"}}
+  },
+  "Bulbous": {
+   "type": "QuadSpinner.Gaea.Nodes.Bulbous, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Scale", "type": "float"}, "Jitter": {"json": "float", "sample": 0.43348035, "n": 1, "gui": "Jitter", "type": "float"}}
+  },
+  "CLUTer": {
+   "type": "QuadSpinner.Gaea.Nodes.CLUTer, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Reverse": {"json": "bool", "sample": true, "n": 1, "gui": "Reverse", "type": "bool"}, "Bias": {"json": "float", "sample": 0.51318085, "n": 1, "gui": "Bias", "type": "float"}}
+  },
+  "Canyon": {
+   "type": "QuadSpinner.Gaea.Nodes.Canyon, Gaea.Nodes",
+   "version": null,
+   "instances": 5,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"], ["Depth", "Out"]],
+   "params": {"Style": {"json": "str", "sample": "Strata", "n": 3, "gui": "Style", "type": "enum"}, "Scale": {"json": "float", "sample": 0.42422792, "n": 2, "gui": "Scale", "type": "float"}, "Slot": {"json": "float", "sample": 0.19180104, "n": 1, "gui": "Slot", "type": "float"}, "Valley": {"json": "float", "sample": 0.57795846, "n": 3, "gui": "Valley", "type": "float"}, "Surrounding": {"json": "float", "sample": 0.76397926, "n": 3, "gui": "Surrounding", "type": "float"}, "Depth": {"json": "float", "sample": 1.0, "n": 5, "gui": "Depth", "type": "float"}, "StructualWarp": {"json": "float", "sample": 0.15572242, "n": 1, "gui": "Structual Warp", "type": "float"}, "Seed": {"json": "int", "sample": 37753, "n": 5, "gui": "Seed", "type": "int"}, "DetailWarp": {"json": "float", "sample": 0.41345608, "n": 1, "gui": "Detail Warp", "type": "float"}, "AlternateStyle": {"json": "bool", "sample": true, "n": 0, "gui": "Alternate Style", "type": "bool", "proof": "swarm"}}
+  },
+  "Cartography": {
+   "type": "QuadSpinner.Gaea.Nodes.Cartography, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Water", "In"], ["LandColor", "In"], ["WaterColor", "In"], ["Decorations", "Out"], ["LandContours", "Out"], ["WaterContours", "Out"], ["Grid", "Out"]],
+   "params": {"Accuracy": {"json": "float", "sample": 0.65, "n": 3, "gui": "Accuracy", "type": "float"}, "GradientStyle": {"json": "str", "sample": "LargeContours", "n": 3, "gui": "Gradient Style", "type": "enum"}, "EqualizeGradient": {"json": "bool", "sample": false, "n": 0, "gui": "Equalize Gradient", "type": "bool", "proof": "swarm"}, "Reverse": {"json": "bool", "sample": true, "n": 0, "gui": "Reverse", "type": "bool", "proof": "swarm"}, "Erode": {"json": "bool", "sample": true, "n": 0, "gui": "Erode", "type": "bool", "proof": "swarm"}, "LandPalette": {"json": "str", "sample": "FertileCool", "n": 2, "gui": "Land Palette", "type": "enum"}, "LandContours": {"json": "int", "sample": 36, "n": 3, "gui": "Land Contours", "type": "int"}, "LandContourIntenstity": {"json": "object", "sample": {"X": 0.09052575, "Y": 0.37749082}, "n": 3, "keys": ["X", "Y"], "gui": "Land Contour Intenstity", "type": "float2"}, "LandBias": {"json": "float", "sample": -0.10235037, "n": 3, "gui": "Land Bias", "type": "float"}, "WaterPalette": {"json": "str", "sample": "Caribbean", "n": 2, "gui": "Water Palette", "type": "enum"}, "WaterContours": {"json": "int", "sample": 8, "n": 2, "gui": "Water Contours", "type": "int"}, "WaterContourIntenstity": {"json": "object", "sample": {"X": 0.02682042, "Y": 0.07950682}, "n": 3, "keys": ["X", "Y"], "gui": "Water Contour Intenstity", "type": "float2"}, "WaterBias": {"json": "float", "sample": 0.6724515, "n": 2, "gui": "Water Bias", "type": "float"}, "Trim": {"json": "float", "sample": 0.55541134, "n": 1, "gui": "Trim", "type": "float"}, "GridIntenstity": {"json": "object", "sample": {"X": 0.24418315, "Y": 0.5130707}, "n": 3, "keys": ["X", "Y"], "gui": "Grid Intenstity", "type": "float2"}, "GridStyle": {"json": "str", "sample": "None", "n": 3, "gui": "Grid Style", "type": "enum"}, "BoundaryThickness": {"json": "int", "sample": 1, "n": 3, "gui": "Boundary Thickness", "type": "int"}, "ContourThickness": {"json": "int", "sample": 4, "n": 3, "gui": "Contour Thickness", "type": "int"}}
+  },
+  "Cellular": {
+   "type": "QuadSpinner.Gaea.Nodes.Cellular, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.36273572, "n": 3, "gui": "Size", "type": "float"}, "Density": {"json": "int", "sample": 3, "n": 0, "gui": "Density", "type": "int", "proof": "swarm"}, "Jitter": {"json": "float", "sample": 0.5841077, "n": 1, "gui": "Jitter", "type": "float"}, "MetricMorph": {"json": "float", "sample": 0.39963105, "n": 2, "gui": "Metric Morph", "type": "float"}, "DistanceMetric": {"json": "str", "sample": "Minkowski", "n": 3, "gui": "Distance Metric", "type": "enum"}, "CoordinateAxesJitter": {"json": "float", "sample": 0.35043728, "n": 3, "gui": "Coordinate Axes Jitter", "type": "float"}, "CAJClustering": {"json": "float", "sample": 2.4017491, "n": 3, "gui": "CAJ Clustering", "type": "float"}, "Anisotropy": {"json": "float", "sample": 0.10651817, "n": 3, "gui": "Anisotropy", "type": "float"}, "DistanceFunction": {"json": "str", "sample": "DistanceInv", "n": 2, "gui": "Distance Function", "type": "enum"}, "Seed": {"json": "int", "sample": 47230, "n": 3, "gui": "Seed", "type": "int"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Cellular3D": {
+   "type": "QuadSpinner.Gaea.Nodes.Cellular3D, Gaea.Nodes",
+   "version": 2,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"], ["Hashmap", "Out"], ["Gap", "In"]],
+   "params": {"Size": {"json": "float", "sample": 0.25068262, "n": 3, "gui": "Size", "type": "float"}, "Gap": {"json": "float", "sample": 0.0104363, "n": 3, "gui": "Gap", "type": "float"}, "JitterX": {"json": "float", "sample": 0.9756081, "n": 3, "gui": "Jitter X", "type": "float"}, "JitterY": {"json": "float", "sample": 0.07167259, "n": 4, "gui": "Jitter Y", "type": "float"}, "JitterZ": {"json": "float", "sample": 0.5980838, "n": 1, "gui": "Jitter Z", "type": "float"}, "ScaleX": {"json": "float", "sample": 0.57355565, "n": 2, "gui": "Scale X", "type": "float"}, "ScaleY": {"json": "float", "sample": 1.255992, "n": 2, "gui": "Scale Y", "type": "float"}, "ScaleZ": {"json": "float", "sample": 4.4969635, "n": 2, "gui": "Scale Z", "type": "float"}, "Seed": {"json": "int", "sample": 39182, "n": 4, "gui": "Seed", "type": "int"}, "NormalizeInput": {"json": "bool", "sample": true, "n": 0, "gui": "Normalize Input", "type": "bool", "proof": "swarm"}}
+  },
+  "Chokepoint": {
+   "type": "QuadSpinner.Gaea.Nodes.Chokepoint, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {},
+   "extra": {"NodeSize": ["Small"], "RenderIntentOverride": ["Mask"]}
+  },
+  "Clamp": {
+   "type": "QuadSpinner.Gaea.Nodes.Clamp, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Mask", "In"]],
+   "params": {"Mode": {"json": "str", "sample": "Normalized", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}, "Value": {"json": "object", "sample": {"X": 0.13988379, "Y": 0.3722484}, "n": 2, "keys": ["X", "Y"], "gui": "Value", "type": "float2"}, "Drop": {"json": "bool", "sample": true, "n": 0, "gui": "Drop", "type": "bool", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Clip": {
+   "type": "QuadSpinner.Gaea.Nodes.Clip, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Min": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Min", "type": "float"}, "AutoClip": {"json": "bool", "sample": true, "n": 1, "gui": "Auto Clip", "type": "bool"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "ColorErosion": {
+   "type": "QuadSpinner.Gaea.Nodes.ColorErosion, Gaea.Nodes",
+   "version": null,
+   "instances": 36,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Height", "In"], ["Precipitation", "In"]],
+   "params": {"TransportDistance": {"json": "float", "sample": 2.0, "n": 22, "gui": "Transport Distance", "type": "float"}, "SedimentDensity": {"json": "float", "sample": 1.0, "n": 31, "gui": "Sediment Density", "type": "float"}, "Blend": {"json": "float", "sample": 1.0, "n": 27, "gui": "Blend", "type": "float"}, "ColorHold": {"json": "float", "sample": 1.0, "n": 26, "gui": "Color Hold", "type": "float"}, "FlowVolume": {"json": "float", "sample": 1.0, "n": 14, "gui": "Flow Volume", "type": "float"}, "LaminarFlow": {"json": "bool", "sample": true, "n": 2, "gui": "Laminar Flow", "type": "bool"}, "Diffusion": {"json": "float", "sample": 1.0, "n": 9, "gui": "Diffusion", "type": "float"}, "Seed": {"json": "int", "sample": 7509, "n": 36, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "ColorThreshold": {
+   "type": "QuadSpinner.Gaea.Nodes.ColorThreshold, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Falloff": {"json": "float", "sample": 0.5412296, "n": 1, "gui": "Falloff", "type": "float"}}
+  },
+  "Combine": {
+   "type": "QuadSpinner.Gaea.Nodes.Combine, Gaea.Nodes",
+   "version": null,
+   "instances": 67,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Input2", "In"], ["Mask", "In"]],
+   "port_variants": [{"n": 11, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Input2", "In"], ["Mask", "In"], ["Input3", "In"]]}, {"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Input2", "In"], ["Mask", "In"], ["Input3", "In"], ["Input4", "In"]]}],
+   "params": {"PortCount": {"json": "int", "sample": 2, "n": 67}, "Ratio": {"json": "float", "sample": 1.0, "n": 62, "gui": "Ratio", "type": "float"}, "Mode": {"json": "str", "sample": "Max", "n": 45, "gui": "Mode", "type": "enum"}, "Enhance": {"json": "str", "sample": "Autolevel", "n": 1, "gui": "Enhance", "type": "enum"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Compact", "Small", "Standard"], "RenderIntentOverride": ["Color", "Mask"]}
+  },
+  "Compare": {
+   "type": "QuadSpinner.Gaea.Nodes.Compare, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["In2", "In, Required"]],
+   "params": {"Perpendicular": {"json": "bool", "sample": true, "n": 1, "gui": "Perpendicular", "type": "bool"}, "Swap": {"json": "bool", "sample": true, "n": 0, "gui": "Swap", "type": "bool", "proof": "swarm"}}
+  },
+  "Cone": {
+   "type": "QuadSpinner.Gaea.Nodes.Cone, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 2.1647348, "n": 1, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "X": {"json": "float", "sample": 0.325777, "n": 1, "gui": "X", "type": "float"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}}
+  },
+  "Constant": {
+   "type": "QuadSpinner.Gaea.Nodes.Constant, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Output": {"json": "str", "sample": "Color", "n": 0, "gui": "Output", "type": "enum", "proof": "swarm"}, "Height": {"json": "float", "sample": 1.0, "n": 3, "gui": "Height", "type": "float"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Contours": {
+   "type": "QuadSpinner.Gaea.Nodes.Contours, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["CLUTRef", "Out"]],
+   "params": {"Count": {"json": "int", "sample": 3, "n": 0, "gui": "Count", "type": "int", "proof": "swarm"}, "Subdivision": {"json": "int", "sample": 3, "n": 0, "gui": "Subdivision", "type": "int", "proof": "swarm"}, "Accuracy": {"json": "float", "sample": 0.325777, "n": 1, "gui": "Accuracy", "type": "float"}, "LineIntensity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Line Intensity", "type": "float", "proof": "swarm"}, "SubIntensity": {"json": "float", "sample": 0.596574, "n": 1, "gui": "Sub Intensity", "type": "float"}, "LineThickness": {"json": "int", "sample": 3, "n": 0, "gui": "Line Thickness", "type": "int", "proof": "swarm"}}
+  },
+  "Cracks": {
+   "type": "QuadSpinner.Gaea.Nodes.Cracks, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "Normal", "n": 1, "gui": "Style", "type": "enum"}, "Octaves": {"json": "int", "sample": 3, "n": 0, "gui": "Octaves", "type": "int", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.85, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Depth": {"json": "float", "sample": 0.25, "n": 0, "gui": "Depth", "type": "float", "proof": "swarm"}, "Jitter": {"json": "float", "sample": 0.70427734, "n": 1, "gui": "Jitter", "type": "float"}, "WarpStrength": {"json": "float", "sample": 0.25, "n": 0, "gui": "Warp Strength", "type": "float", "proof": "swarm"}, "WarpSize": {"json": "float", "sample": 0.25, "n": 0, "gui": "Warp Size", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 58549, "n": 1, "gui": "Seed", "type": "int"}, "ScaleX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale X", "type": "float", "proof": "swarm"}, "ScaleY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale Y", "type": "float", "proof": "swarm"}}
+  },
+  "Craggy": {
+   "type": "QuadSpinner.Gaea.Nodes.Craggy, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 2.0, "n": 1, "gui": "Size", "type": "float"}, "Depth": {"json": "float", "sample": 0.8444247, "n": 1, "gui": "Depth", "type": "float"}, "Shape": {"json": "float", "sample": 0.8075294, "n": 1, "gui": "Shape", "type": "float"}, "Seed": {"json": "int", "sample": 62121, "n": 6, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Crater": {
+   "type": "QuadSpinner.Gaea.Nodes.Crater, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "Classic", "n": 0, "gui": "Style", "type": "enum", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.4597272, "n": 3, "gui": "Scale", "type": "float"}, "Formation": {"json": "float", "sample": 0.9995128, "n": 2, "gui": "Formation", "type": "float"}, "Height": {"json": "float", "sample": 0.80464435, "n": 2, "gui": "Height", "type": "float"}, "X": {"json": "float", "sample": 0.68055, "n": 2, "gui": "X", "type": "float"}, "Y": {"json": "float", "sample": 0.6503, "n": 2, "gui": "Y", "type": "float"}, "Seed": {"json": "int", "sample": 59358, "n": 4, "gui": "Seed", "type": "int"}}
+  },
+  "CraterField": {
+   "type": "QuadSpinner.Gaea.Nodes.CraterField, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 3.4044943, "n": 2, "gui": "Scale", "type": "float"}, "Depth": {"json": "float", "sample": 1.4284644, "n": 2, "gui": "Depth", "type": "float"}, "Density": {"json": "float", "sample": 1.0329587, "n": 2, "gui": "Density", "type": "float"}, "Seed": {"json": "int", "sample": 30417, "n": 2, "gui": "Seed", "type": "int"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}}
+  },
+  "Crumble": {
+   "type": "QuadSpinner.Gaea.Nodes.Crumble, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["AreaMask", "In"], ["Wear", "Out"]],
+   "params": {"Duration": {"json": "float", "sample": 1.0, "n": 2, "gui": "Duration", "type": "float"}, "Strength": {"json": "float", "sample": 0.9858568, "n": 1, "gui": "Strength", "type": "float"}, "Coverage": {"json": "float", "sample": 0.25, "n": 0, "gui": "Coverage", "type": "float", "proof": "swarm"}, "Horizontal": {"json": "float", "sample": 0.50211805, "n": 1, "gui": "Horizontal", "type": "float"}, "Vertical": {"json": "float", "sample": 0.25, "n": 0, "gui": "Vertical", "type": "float", "proof": "swarm"}, "RockHardness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Rock Hardness", "type": "float", "proof": "swarm"}, "Edge": {"json": "float", "sample": 0.94896144, "n": 1, "gui": "Edge", "type": "float"}, "Downcutting": {"json": "float", "sample": 0.32379064, "n": 3, "gui": "Downcutting", "type": "float"}, "Depth": {"json": "float", "sample": 0.25, "n": 0, "gui": "Depth", "type": "float", "proof": "swarm"}, "Direction": {"json": "str", "sample": "N", "n": 0, "gui": "Direction", "type": "enum", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Standard"]}
+  },
+  "Curvature": {
+   "type": "QuadSpinner.Gaea.Nodes.Curvature, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Range": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Range", "type": "float2", "proof": "swarm"}, "Type": {"json": "str", "sample": "Vertical", "n": 3, "gui": "Type", "type": "enum"}, "Falloff": {"json": "float", "sample": 0.62920195, "n": 2, "gui": "Falloff", "type": "float"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Curve": {
+   "type": "QuadSpinner.Gaea.Nodes.Curve, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"CurveSpline": {"json": "list", "sample": {"$values": [{}, {"X": 0.99301714, "Y": 0.689441}, {"X": 0.9432001, "Y": 0.8505866}, {"X": 0.6862831, "Y": 0.60559005}]}, "n": 2, "keys": ["$values"], "gui": "Curve Spline", "type": "list"}, "Mode": {"json": "str", "sample": "Relative", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "DataExtractor": {
+   "type": "QuadSpinner.Gaea.Nodes.DataExtractor, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Debris": {
+   "type": "QuadSpinner.Gaea.Nodes.Debris, Gaea.Nodes",
+   "version": 2,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Emitter", "In"], ["ColorIndex", "Out"], ["Debris", "Out"]],
+   "params": {"DebrisAmount": {"json": "int", "sample": 4000, "n": 4, "gui": "Debris Amount", "type": "int"}, "AmountMultiplier": {"json": "float", "sample": 2.0, "n": 2, "gui": "Amount Multiplier", "type": "float"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Friction": {"json": "float", "sample": 0.069622844, "n": 4, "gui": "Friction", "type": "float"}, "Restitution": {"json": "float", "sample": 0.4, "n": 4, "gui": "Restitution", "type": "float"}, "Size": {"json": "object", "sample": {"X": 8.039087, "Y": 9.470093}, "n": 4, "keys": ["X", "Y"], "gui": "Size", "type": "float2"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 55763, "n": 4, "gui": "Seed", "type": "int"}, "Shape": {"json": "str", "sample": "Sharp", "n": 0, "gui": "Shape", "type": "enum", "proof": "swarm"}, "RenderStillRocks": {"json": "bool", "sample": true, "n": 0, "gui": "Render Still Rocks", "type": "bool", "proof": "swarm"}, "Distribution": {"json": "str", "sample": "Uniform", "n": 0, "gui": "Distribution", "type": "enum", "proof": "swarm"}},
+   "older": [{"version": null, "instances": 4, "param_keys": ["DebrisAmount", "AmountMultiplier", "Friction", "Restitution", "Size", "Seed", "Shape", "RenderStillRocks"], "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Emitter", "In"], ["ColorIndex", "Out"], ["Debris", "Out"]]}]
+  },
+  "Deflate": {
+   "type": "QuadSpinner.Gaea.Nodes.Deflate, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Amount": {"json": "float", "sample": 0.3012435, "n": 1, "gui": "Amount", "type": "float"}}
+  },
+  "Denoise": {
+   "type": "QuadSpinner.Gaea.Nodes.Denoise, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "TwoPass", "n": 1, "gui": "Type", "type": "enum"}, "Amount": {"json": "float", "sample": 0.08683824, "n": 1, "gui": "Amount", "type": "float"}, "Passes": {"json": "int", "sample": 3, "n": 0, "gui": "Passes", "type": "int", "proof": "swarm"}}
+  },
+  "Dilate": {
+   "type": "QuadSpinner.Gaea.Nodes.Dilate, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.0012, "n": 3, "gui": "Size", "type": "float"}, "Iterations": {"json": "int", "sample": 3, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "Kernel": {"json": "str", "sample": "Rectangle", "n": 1, "gui": "Kernel", "type": "enum"}, "Invert": {"json": "bool", "sample": true, "n": 1, "gui": "Invert", "type": "bool"}},
+   "extra": {"NodeSize": ["Small"], "RenderIntentOverride": ["Mask"]}
+  },
+  "DirectionalWarp": {
+   "type": "QuadSpinner.Gaea.Nodes.DirectionalWarp, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Custom", "In"]],
+   "params": {"Strength": {"json": "float", "sample": 1.1372643, "n": 1, "gui": "Strength", "type": "float"}, "Direction": {"json": "float", "sample": 132.06067, "n": 1, "gui": "Direction", "type": "float"}}
+  },
+  "Distance": {
+   "type": "QuadSpinner.Gaea.Nodes.Distance, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Method": {"json": "str", "sample": "Classic", "n": 0, "gui": "Method", "type": "enum", "proof": "swarm"}, "Mode": {"json": "str", "sample": "Pyramid", "n": 2, "gui": "Mode", "type": "enum"}, "Directions": {"json": "int", "sample": 24, "n": 2, "gui": "Directions", "type": "int"}, "Skew": {"json": "float", "sample": -0.96524847, "n": 1, "gui": "Skew", "type": "float"}, "Angle": {"json": "float", "sample": 0.25, "n": 0, "gui": "Angle", "type": "float", "proof": "swarm"}, "AngularJitter": {"json": "float", "sample": 0.25, "n": 0, "gui": "Angular Jitter", "type": "float", "proof": "swarm"}, "Falloff": {"json": "float", "sample": 0.036862615, "n": 2, "gui": "Falloff", "type": "float"}, "FalloffJitter": {"json": "float", "sample": 1.0, "n": 1, "gui": "Falloff Jitter", "type": "float"}, "InvertInput": {"json": "bool", "sample": true, "n": 1, "gui": "Invert Input", "type": "bool"}, "InvertOutput": {"json": "bool", "sample": true, "n": 1, "gui": "Invert Output", "type": "bool"}, "Seed": {"json": "int", "sample": 39245, "n": 3, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"], "RenderIntentOverride": ["Mask"]}
+  },
+  "Distress": {
+   "type": "QuadSpinner.Gaea.Nodes.Distress, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Octaves": {"json": "int", "sample": 3, "n": 0, "gui": "Octaves", "type": "int", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Depth": {"json": "float", "sample": 1.0, "n": 1, "gui": "Depth", "type": "float"}, "Influence": {"json": "float", "sample": 0.25, "n": 0, "gui": "Influence", "type": "float", "proof": "swarm"}, "Formation": {"json": "float", "sample": 0.25, "n": 0, "gui": "Formation", "type": "float", "proof": "swarm"}, "ScaleX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale X", "type": "float", "proof": "swarm"}, "ScaleY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale Y", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 34058, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "DotNoise": {
+   "type": "QuadSpinner.Gaea.Nodes.DotNoise, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "Square", "n": 0, "gui": "Style", "type": "enum", "proof": "swarm"}, "Iterations": {"json": "int", "sample": 46, "n": 1, "gui": "Iterations", "type": "int"}, "Multiplier": {"json": "float", "sample": 0.25, "n": 0, "gui": "Multiplier", "type": "float", "proof": "swarm"}, "Size": {"json": "object", "sample": {"X": 0.717812, "Y": 1.0}, "n": 1, "keys": ["X", "Y"], "gui": "Size", "type": "float2"}, "Height": {"json": "float", "sample": 0.46291178, "n": 1, "gui": "Height", "type": "float"}, "BlendMode": {"json": "str", "sample": "Blend", "n": 0, "gui": "Blend Mode", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 55028, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Draw": {
+   "type": "QuadSpinner.Gaea.Nodes.Draw, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Soften": {"json": "float", "sample": 3.3159544, "n": 1, "gui": "Soften", "type": "float"}, "StrokeData": {"json": "str", "sample": "ViAAAB+LCAAAAAAAAAq1mbuOHTcMht/l1AtD94ufIOmCVAkMFwbsYpsNkLWLwPC7hxeJojQhFkgmg79ZfDtnNBLJn9J8+P745Y/nl6+vj/cfvj9+e7x373zupKfH7/RnygWUfzxNXlwB2byGgpo8F9LizRfU5CWjquKFNHn1pMW7K93Jz9dEUjiWHhduBdQEB+dRE7daWl03B5dQk/YACovySAYNLlSQohE1bw6uohSuFSR4/Ln4uCYfl+IZFSePnqQ4zfriiaR4ryDhPG1rWUIMFTV5dhWlOP+g8FhRJi+hohTPFTV57aBo4p5AJo4cQiYOuYGSevmGEp4ySg0+xIqavKSGUovHoTA5vXqyMQRV6T8+Pj1++vTn55cvr5Be7h1kzK+fPj9/oz9cgD9/fvn65eX1+etfhPHnLsnYOkgCcqSeCnb93As+YuoSzyMGJGJbBSncUYIvt+dSURJxHECLF4/KZsSVRJKI4hBfHNPLLU7xHdSiYAL5KpziLZq49dp6s3B0DmXiM+D2scXQGkhFxBisBFxvIP3uPFwJOCp5ilMAy9xdAi5n0sTNgzTm5J24p9ZTVwtbUBMn11BWWCQ2BJVrlCozlxKHiZWKiRM93ZMMVK1nNA9nWQM/kuXKd+cYRqOzKYPk/mEVyhxo1QWPWbQqvI+loNTMcMkWY3QkNe8RJcZaAipbiz591sq3q/VhVQKJ96WCUjGdKkg4G+nCLdYWpy0Hlyto0Z5rz81yr+h8A0mpaBW0Xi262kCWt+wTd1pHxOCXgUUXUYrqbuOSqAc+jWEf2NUXequ9CcafDioV6FliOr2DbkmEgGNy0iGNhk09N4OiFUfRdZTRp1AT46NV1GlyXUyyVL2iFPcNJLx7UDR+ffylFiOjZDEoPrO10FxnrCi5rNW5lBTeGheUFFwyw3LLau15O23P9NEL333yYkVvWs3OL1Zzcqpa97z5UfHOBmJvOS8FZ3ex0X2b7cNZU45ydonUwOVRApW6Y6OejYEqj9ya6Zg9ycKnPW80YYboqrE9OcWGykZRYQ9Kxcj9hA8KXWPdByfoiOobfWp2wfXgyrHeJebeuMyeq77XF9976X0tW/SugSw66rP4CG96Fk8NJTEx2rDFx0qIGVDOq+oEFlbbaquwfq+pj/zz8+mxR5DyCr4W/n+mb8TafMoYk5oi3txIvtO2yyyDs5D98/xHzJn4Vp37Fy8xRiXrQCGhlpHC2sTcYa6Kh5ay8GhYrQlIMaOSVfBScR1kdcfsOmk+PGHPWGw8uuPb54+9T4KAXVVN4MHZlRcf7iczuB8WjIok00/N2aK9gJaFUz0yZv9Cuc2RgfneQGr2uF5Z/VbCJ4OswnrhXO/unn46BXLyjkcjnXgrbFG+srHvTOhCa9eZGmjBbcd9xn12CXV60s3vnqkf9MbwT0pmZFEaoKrOmfzcW46MkVRlbS8nULllkOCUKkjjBirWaUPu3fUuzx7do2DYJ3qQiakpqtbQCuaPC9aLlW3jeWnwSi+ghXmbJpg9TvA4mFCYdmLWnFc+ljTv5k2r9WKVDVim5agj+1GvuPXNEVm3fom7afUGB00uJ7/o1i7RUbXqlrBBrGmaYabCpu7dTlQzeZSmuN2etLjgQYvSTM5fLp6uRTk6J+WTBjWr1KVNyjsTY0ELha26dzujPiOt4hglTie927u4bRoPOU8pTkohoyj1VJPyjkFZj+sgoRS6t9d+Ms5ZZfnjxZrBpDf8J9ybT24zFMUDRiMgKGrdeigdTS1KGT6LU+Ft86J46FuEpupBimLxEcp1zCjY5fgmwUVwllTadqoN2EnRq8Ltq9EzKBvZfVLvsp5UPmCbNHYXVx9H/yszfp490zcpCYKzC8FjQtCkrjiVnzkkF2Z8p317wwcBcrKKrVGwILpbUrXqwOfG78BjiBbGlrcBvrtSb9+o5pc8VRTxYK/ZGA9C1oc/SnCF6cx8fTc8wvHEx6nXgUeWm3h81Lx5fhw1BjNl2uGmbmtRTirn1ZMfvaPnaj5xPU7e+GhN7qZ9sVN351RQE9PV7n7/49vxiIc1iLFoJuYln5jPyxceB95iLeSiC4/zbsNbjs/OVEST+VW68odiCxf+EmHio84en8RLriD17KNdSMmD1LTQJfiwB8/neavZ2L/LXjC1Nf9p4T/+DRmFvERWIAAA", "n": 1, "gui": "Stroke Data", "type": "str"}}
+  },
+  "DriftNoise": {
+   "type": "QuadSpinner.Gaea.Nodes.DriftNoise, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Passes": {"json": "int", "sample": 3, "n": 0, "gui": "Passes", "type": "int", "proof": "swarm"}, "Chaos": {"json": "float", "sample": 0.5082673, "n": 1, "gui": "Chaos", "type": "float"}, "ScaleLarge": {"json": "float", "sample": 0.6224276, "n": 1, "gui": "Scale Large", "type": "float"}, "ScaleSmall": {"json": "float", "sample": 0.3420231, "n": 1, "gui": "Scale Small", "type": "float"}, "TurbulenceLarge": {"json": "float", "sample": 0.25, "n": 0, "gui": "Turbulence Large", "type": "float", "proof": "swarm"}, "TurbulenceSmall": {"json": "float", "sample": 0.25, "n": 0, "gui": "Turbulence Small", "type": "float", "proof": "swarm"}, "WindDirectionLarge": {"json": "float", "sample": 90.0, "n": 2, "gui": "Wind Direction Large", "type": "float"}, "WindDirectionSmall": {"json": "float", "sample": 90.0, "n": 1, "gui": "Wind Direction Small", "type": "float"}, "Seed": {"json": "int", "sample": 47253, "n": 3, "gui": "Seed", "type": "int"}, "OverlapShapes": {"json": "bool", "sample": true, "n": 0, "gui": "Overlap Shapes", "type": "bool", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1], "RenderIntentOverride": ["Mask"]}
+  },
+  "DuneSea": {
+   "type": "QuadSpinner.Gaea.Nodes.DuneSea, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.85, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "DuneType": {"json": "str", "sample": "B", "n": 1, "gui": "Dune Type", "type": "enum"}, "Chaos": {"json": "str", "sample": "High", "n": 0, "gui": "Chaos", "type": "enum", "proof": "swarm"}, "Undulation": {"json": "str", "sample": "High", "n": 0, "gui": "Undulation", "type": "enum", "proof": "swarm"}, "Direction": {"json": "int", "sample": 3, "n": 0, "gui": "Direction", "type": "int", "proof": "swarm"}, "Height": {"json": "float", "sample": 0.36599478, "n": 1, "gui": "Height", "type": "float"}, "Softness": {"json": "int", "sample": 3, "n": 0, "gui": "Softness", "type": "int", "proof": "swarm"}, "Sharpness": {"json": "float", "sample": 0.85, "n": 0, "gui": "Sharpness", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 10446, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Dusting": {
+   "type": "QuadSpinner.Gaea.Nodes.Dusting, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Texture", "In"]],
+   "params": {"Strength": {"json": "float", "sample": 0.25, "n": 0, "gui": "Strength", "type": "float", "proof": "swarm"}, "Snowline": {"json": "float", "sample": 0.7565904, "n": 1, "gui": "Snowline", "type": "float"}, "Falloff": {"json": "float", "sample": 0.25, "n": 0, "gui": "Falloff", "type": "float", "proof": "swarm"}, "Directional": {"json": "bool", "sample": false, "n": 0, "gui": "Directional", "type": "bool", "proof": "swarm"}, "Direction": {"json": "float", "sample": 0.25, "n": 0, "gui": "Direction", "type": "float", "proof": "swarm"}, "Peaks": {"json": "float", "sample": 0.25, "n": 0, "gui": "Peaks", "type": "float", "proof": "swarm"}, "Coverage": {"json": "float", "sample": 0.25, "n": 0, "gui": "Coverage", "type": "float", "proof": "swarm"}, "SlopeCoverage": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Slope Coverage", "type": "float2", "proof": "swarm"}, "Flow": {"json": "float", "sample": 0.25, "n": 0, "gui": "Flow", "type": "float", "proof": "swarm"}, "Melt": {"json": "float", "sample": 0.25, "n": 0, "gui": "Melt", "type": "float", "proof": "swarm"}, "Gritty": {"json": "bool", "sample": false, "n": 1, "gui": "Gritty", "type": "bool"}, "Seed": {"json": "int", "sample": 22332, "n": 1, "gui": "Seed", "type": "int"}, "ArtisticControl": {"json": "float", "sample": 0.25, "n": 0, "gui": "Artistic Control", "type": "float", "proof": "swarm"}}
+  },
+  "EasyErosion": {
+   "type": "QuadSpinner.Gaea.Nodes.EasyErosion, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Style": {"json": "str", "sample": "Rocky", "n": 1, "gui": "Style", "type": "enum"}, "Influence": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Influence", "type": "float"}, "BiasAngle": {"json": "str", "sample": "N", "n": 0, "gui": "Bias Angle", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 12345, "n": 0, "gui": "Seed", "type": "int", "proof": "swarm"}}
+  },
+  "Edge": {
+   "type": "QuadSpinner.Gaea.Nodes.Edge, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "Round", "n": 1, "gui": "Style", "type": "enum"}, "Size": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Size", "type": "float"}}
+  },
+  "Equalize": {
+   "type": "QuadSpinner.Gaea.Nodes.Equalize, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Factor": {"json": "float", "sample": 0.325777, "n": 1, "gui": "Factor", "type": "float"}}
+  },
+  "Erosion": {
+   "type": "QuadSpinner.Gaea.Nodes.Erosion, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["AreaMask", "In"], ["SedimentRemoval", "In"], ["Wear", "Out"], ["Deposits", "Out"], ["Flow", "Out"]],
+   "params": {"Duration": {"json": "float", "sample": 0.25, "n": 0, "gui": "Duration", "type": "float", "proof": "swarm"}, "RockSoftness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Rock Softness", "type": "float", "proof": "swarm"}, "Strength": {"json": "float", "sample": 0.25, "n": 0, "gui": "Strength", "type": "float", "proof": "swarm"}, "Downcutting": {"json": "float", "sample": 0.25, "n": 0, "gui": "Downcutting", "type": "float", "proof": "swarm"}, "Inhibition": {"json": "float", "sample": 0.25, "n": 0, "gui": "Inhibition", "type": "float", "proof": "swarm"}, "FeatureScale": {"json": "int", "sample": 3, "n": 0, "gui": "Feature Scale", "type": "int", "proof": "swarm"}, "TerrainScale": {"json": "int", "sample": 3, "n": 0, "gui": "Terrain Scale", "type": "int", "proof": "swarm"}, "Verticality": {"json": "int", "sample": 3, "n": 0, "gui": "Verticality", "type": "int", "proof": "swarm"}, "Debris": {"json": "float", "sample": 0.25, "n": 0, "gui": "Debris", "type": "float", "proof": "swarm"}, "Volume": {"json": "float", "sample": 0.25, "n": 0, "gui": "Volume", "type": "float", "proof": "swarm"}, "SedimentRemoval": {"json": "float", "sample": 0.85, "n": 0, "gui": "Sediment Removal", "type": "float", "proof": "swarm"}, "AreaEffect": {"json": "str", "sample": "RockSoftness", "n": 0, "gui": "Area Effect", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 14348, "n": 1, "gui": "Seed", "type": "int"}, "AggressiveMode": {"json": "bool", "sample": false, "n": 0, "gui": "Aggressive Mode", "type": "bool", "proof": "swarm"}}
+  },
+  "Erosion2": {
+   "type": "QuadSpinner.Gaea.Nodes.Erosion2, Gaea.Nodes",
+   "version": 2,
+   "instances": 35,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Precipitation", "In"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Duration": {"json": "float", "sample": 42.782776, "n": 5, "gui": "Duration", "type": "float"}, "Downcutting": {"json": "float", "sample": 0.0, "n": 4, "gui": "Downcutting", "type": "float"}, "ErosionScale": {"json": "float", "sample": 11351.899, "n": 3, "gui": "Erosion Scale", "type": "float"}, "Seed": {"json": "int", "sample": 50452, "n": 35, "gui": "Seed", "type": "int"}, "NoErosion": {"json": "bool", "sample": true, "n": 0, "gui": "NoErosion", "type": "bool", "proof": "swarm"}, "DepositionBoost": {"json": "float", "sample": 0.25, "n": 0, "gui": "DepositionBoost", "type": "float", "proof": "swarm"}, "SuspendedLoadDischargeAmount": {"json": "float", "sample": 0.0, "n": 3}, "BedLoadDischargeAmount": {"json": "float", "sample": 1.0, "n": 4}, "CoarseSedimentsDischargeAmount": {"json": "float", "sample": 1.0, "n": 6}, "ShapeDetailScale": {"json": "float", "sample": 0.037277706, "n": 1, "gui": "Shape Detail Scale", "type": "float"}, "CoarseSedimentsDischargeAngle": {"json": "float", "sample": 19.366972, "n": 2}, "Shape": {"json": "float", "sample": 0.13521454, "n": 2, "gui": "Shape", "type": "float"}, "ShapeSharpness": {"json": "float", "sample": 0.4016808, "n": 1, "gui": "Shape Sharpness", "type": "float"}, "Enable": {"json": "bool", "sample": true, "n": 3, "gui": "Enable", "type": "bool"}, "DirectionalPrecipitation": {"json": "bool", "sample": true, "n": 2, "gui": "Directional Precipitation", "type": "bool"}, "Direction": {"json": "int", "sample": 90, "n": 1, "gui": "Direction", "type": "int"}, "RainShadow": {"json": "float", "sample": 0.0, "n": 2, "gui": "Rain Shadow", "type": "float"}, "Altitude": {"json": "object", "sample": {"X": 0.91634005, "Y": 1.0}, "n": 1, "keys": ["X", "Y"], "gui": "Altitude", "type": "float2"}},
+   "extra": {"NodeSize": ["Small"], "RenderIntentOverride": ["Mask"], "StateOverride": ["Bypassed"]},
+   "older": [{"version": null, "instances": 62, "param_keys": ["Duration", "Downcutting", "ErosionScale", "Seed", "SuspendedLoadDischargeAmount", "BedLoadDischargeAmount", "SuspendedLoadDischargeAngle", "BedLoadDischargeAngle", "CoarseSedimentsDischargeAmount", "CoarseSedimentsDischargeAngle", "Shape", "ShapeSharpness", "ShapeDetailScale", "Enable", "DirectionalPrecipitation", "Direction", "RainShadow"], "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"]], "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"], ["Mask", "In"]]}]}]
+  },
+  "Export": {
+   "type": "QuadSpinner.Gaea.Nodes.Export, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Format": {"json": "str", "sample": "HalfRaw", "n": 0, "gui": "Format", "type": "enum", "proof": "swarm"}, "Location": {"json": "str", "sample": "Custom", "n": 1, "gui": "Location", "type": "enum"}, "OutputPath": {"json": "str", "sample": "", "n": 1, "gui": "Output Path", "type": "str"}},
+   "extra": {"RenderIntentOverride": ["Mask"]}
+  },
+  "Extend": {
+   "type": "QuadSpinner.Gaea.Nodes.Extend, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Value": {"json": "object", "sample": {"Y": 0.88057184}, "n": 1, "keys": ["Y"], "gui": "Value", "type": "float2"}}
+  },
+  "File": {
+   "type": "QuadSpinner.Gaea.Nodes.File, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"FileName": {"json": "str", "sample": "ColorSource_1.jpg", "n": 5, "gui": "File", "type": "str"}, "RelativePath": {"json": "bool", "sample": true, "n": 4, "gui": "Relative Path", "type": "bool"}, "IsRGB": {"json": "bool", "sample": true, "n": 5, "gui": "Is RGB", "type": "bool"}, "CropToSquare": {"json": "bool", "sample": true, "n": 2, "gui": "Crop to Square", "type": "bool"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Filter": {
+   "type": "QuadSpinner.Gaea.Nodes.Filter, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Mode": {"json": "str", "sample": "HighPass", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}, "Frequency": {"json": "float", "sample": 0.9510112, "n": 1, "gui": "Frequency", "type": "float"}, "KeepDC": {"json": "bool", "sample": true, "n": 0, "gui": "Keep DC", "type": "bool", "proof": "swarm"}}
+  },
+  "Flip": {
+   "type": "QuadSpinner.Gaea.Nodes.Flip, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "Y", "n": 1, "gui": "Type", "type": "enum"}}
+  },
+  "FlowMap": {
+   "type": "QuadSpinner.Gaea.Nodes.FlowMap, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Precipitation", "In"]],
+   "params": {"FlowLength": {"json": "float", "sample": 1.0, "n": 4, "gui": "Flow Length", "type": "float"}, "FlowVolume": {"json": "float", "sample": 1.0, "n": 4, "gui": "Flow Volume", "type": "float"}, "Seed": {"json": "int", "sample": 28579, "n": 4, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "FlowMapClassic": {
+   "type": "QuadSpinner.Gaea.Nodes.FlowMapClassic, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Rainfall": {"json": "float", "sample": 0.43348035, "n": 1, "gui": "Rainfall", "type": "float"}, "Primary": {"json": "bool", "sample": true, "n": 1, "gui": "Primary", "type": "bool"}, "Secondary": {"json": "bool", "sample": false, "n": 0, "gui": "Secondary", "type": "bool", "proof": "swarm"}, "Tertiary": {"json": "bool", "sample": true, "n": 0, "gui": "Tertiary", "type": "bool", "proof": "swarm"}, "Quaternary": {"json": "bool", "sample": true, "n": 0, "gui": "Quaternary", "type": "bool", "proof": "swarm"}, "Simulate2X": {"json": "bool", "sample": true, "n": 0, "gui": "Simulate 2 X", "type": "bool", "proof": "swarm"}, "Enhance": {"json": "float", "sample": 0.25, "n": 0, "gui": "Enhance", "type": "float", "proof": "swarm"}}
+  },
+  "Fold": {
+   "type": "QuadSpinner.Gaea.Nodes.Fold, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Folds", "In"]],
+   "params": {"Waveform": {"json": "str", "sample": "Triangle", "n": 2, "gui": "Waveform", "type": "enum"}, "Folds": {"json": "float", "sample": 2.6096134, "n": 5, "gui": "Folds", "type": "float"}, "Symmetric": {"json": "bool", "sample": false, "n": 1, "gui": "Symmetric", "type": "bool"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"], "RenderIntentOverride": ["Mask"]}
+  },
+  "FractalTerraces": {
+   "type": "QuadSpinner.Gaea.Nodes.FractalTerraces, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Layers", "Out"], ["Modulation", "In"]],
+   "params": {"Spacing": {"json": "float", "sample": 0.25, "n": 0, "gui": "Spacing", "type": "float", "proof": "swarm"}, "Octaves": {"json": "int", "sample": 3, "n": 0, "gui": "Octaves", "type": "int", "proof": "swarm"}, "Intensity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Intensity", "type": "float", "proof": "swarm"}, "Shape": {"json": "float", "sample": 0.25, "n": 0, "gui": "Shape", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 53016, "n": 2, "gui": "Seed", "type": "int"}, "Character": {"json": "float", "sample": 0.25, "n": 0, "gui": "Character", "type": "float", "proof": "swarm"}, "Thicknessuniformity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Thickness uniformity", "type": "float", "proof": "swarm"}, "Hardnessuniformity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Hardness uniformity", "type": "float", "proof": "swarm"}, "Stratadetails": {"json": "float", "sample": 0.25, "n": 0, "gui": "Strata details", "type": "float", "proof": "swarm"}, "ProtectRange": {"json": "bool", "sample": true, "n": 0, "gui": "Protect Range", "type": "bool", "proof": "swarm"}, "ApplyTilt": {"json": "bool", "sample": true, "n": 0, "gui": "Apply Tilt", "type": "bool", "proof": "swarm"}, "TiltSeed": {"json": "int", "sample": 63472, "n": 2, "gui": "Tilt Seed", "type": "int"}}
+  },
+  "Gabor": {
+   "type": "QuadSpinner.Gaea.Nodes.Gabor, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"], ["Modulation", "In"]],
+   "params": {"Size": {"json": "float", "sample": 0.0154270865, "n": 1, "gui": "Size", "type": "float"}, "Entropy": {"json": "float", "sample": 0.39542058, "n": 1, "gui": "Entropy", "type": "float"}, "Anisotropy": {"json": "float", "sample": 0.25, "n": 0, "gui": "Anisotropy", "type": "float", "proof": "swarm"}, "AnisotropyAzimuth": {"json": "float", "sample": 360.0, "n": 1}, "Gain": {"json": "float", "sample": 1.0, "n": 1, "gui": "Gain", "type": "float"}, "Seed": {"json": "int", "sample": 48932, "n": 1, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "RenderIntentOverride": ["Mask"]}
+  },
+  "Gamma": {
+   "type": "QuadSpinner.Gaea.Nodes.Gamma, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"GammaValue": {"json": "float", "sample": 1.9431736, "n": 1}, "Automatic": {"json": "bool", "sample": true, "n": 1, "gui": "Automatic", "type": "bool"}}
+  },
+  "Gate": {
+   "type": "QuadSpinner.Gaea.Nodes.Gate, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {}
+  },
+  "Glacier": {
+   "type": "QuadSpinner.Gaea.Nodes.Glacier, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Reference", "In"], ["Snow", "Out"]],
+   "params": {"Scale": {"json": "float", "sample": 0.9001299, "n": 2, "gui": "Scale", "type": "float"}, "Scale2": {"json": "float", "sample": 0.64290357, "n": 2, "gui": "Scale 2", "type": "float"}, "Thickness": {"json": "float", "sample": 0.9858568, "n": 1, "gui": "Thickness", "type": "float"}, "Direction": {"json": "int", "sample": 41, "n": 1, "gui": "Direction", "type": "int"}, "Breakage": {"json": "float", "sample": 0.8202338, "n": 2, "gui": "Breakage", "type": "float"}, "RoughEdges": {"json": "bool", "sample": true, "n": 1, "gui": "Rough Edges", "type": "bool"}, "Seed": {"json": "int", "sample": 50945, "n": 2, "gui": "Seed", "type": "int"}, "Chipped": {"json": "bool", "sample": true, "n": 1}, "SecondaryBreakage": {"json": "bool", "sample": true, "n": 2, "gui": "Secondary Breakage", "type": "bool"}, "DiagonalBreakage": {"json": "bool", "sample": true, "n": 1, "gui": "Diagonal Breakage", "type": "bool"}, "DiagonalBreakageDirection": {"json": "int", "sample": 5, "n": 1, "gui": "Diagonal Breakage Direction", "type": "int"}, "FlowBreakage": {"json": "bool", "sample": true, "n": 2, "gui": "Flow Breakage", "type": "bool"}, "Extreme": {"json": "bool", "sample": true, "n": 2, "gui": "Extreme", "type": "bool"}, "FlowBreakageDepth": {"json": "float", "sample": 0.07987155, "n": 1, "gui": "Flow Breakage Depth", "type": "float"}, "Substructure": {"json": "bool", "sample": true, "n": 1, "gui": "Substructure", "type": "bool"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "GraphicEQ": {
+   "type": "QuadSpinner.Gaea.Nodes.GraphicEQ, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Mask", "In"]]}],
+   "params": {"Band1": {"json": "float", "sample": 0.25, "n": 0, "gui": "Band 1", "type": "float", "proof": "swarm"}, "Band2": {"json": "float", "sample": 2.0, "n": 1, "gui": "Band 2", "type": "float"}, "Band3": {"json": "float", "sample": 2.0, "n": 1, "gui": "Band 3", "type": "float"}, "Band4": {"json": "float", "sample": 0.46720415, "n": 2, "gui": "Band 4", "type": "float"}, "Band5": {"json": "float", "sample": 0.34012026, "n": 2, "gui": "Band 5", "type": "float"}, "Band6": {"json": "float", "sample": 0.0, "n": 2, "gui": "Band 6", "type": "float"}, "Band7": {"json": "float", "sample": 2.0, "n": 1, "gui": "Band 7", "type": "float"}}
+  },
+  "Grid": {
+   "type": "QuadSpinner.Gaea.Nodes.Grid, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Subdivision": {"json": "int", "sample": 5, "n": 1, "gui": "Subdivision", "type": "int"}, "LineIntensity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Line Intensity", "type": "float", "proof": "swarm"}, "SubIntensity": {"json": "float", "sample": 0.5411837, "n": 1, "gui": "Sub Intensity", "type": "float"}, "LineThickness": {"json": "int", "sample": 3, "n": 0, "gui": "Line Thickness", "type": "int", "proof": "swarm"}}
+  },
+  "GroundTexture": {
+   "type": "QuadSpinner.Gaea.Nodes.GroundTexture, Gaea.Nodes",
+   "version": null,
+   "instances": 7,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Mask", "In"]]}],
+   "params": {"Method": {"json": "str", "sample": "Rocky", "n": 0, "gui": "Method", "type": "enum", "proof": "swarm"}, "Strength": {"json": "float", "sample": 0.024204584, "n": 2, "gui": "Strength", "type": "float"}, "Coverage": {"json": "float", "sample": 0.0, "n": 1, "gui": "Coverage", "type": "float"}, "Density": {"json": "float", "sample": -1.0, "n": 1, "gui": "Density", "type": "float"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "HSL": {
+   "type": "QuadSpinner.Gaea.Nodes.HSL, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Hue": {"json": "float", "sample": 0.5, "n": 1, "gui": "Hue", "type": "float"}, "Saturation": {"json": "float", "sample": -0.591101, "n": 1, "gui": "Saturation", "type": "float"}, "Lightness": {"json": "float", "sample": -0.2247483, "n": 1, "gui": "Lightness", "type": "float"}}
+  },
+  "Halftone": {
+   "type": "QuadSpinner.Gaea.Nodes.Halftone, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Pattern": {"json": "str", "sample": "O4X4", "n": 1, "gui": "Pattern", "type": "enum"}, "Posterize": {"json": "bool", "sample": true, "n": 1, "gui": "Posterize", "type": "bool"}}
+  },
+  "Heal": {
+   "type": "QuadSpinner.Gaea.Nodes.Heal, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Reconstruction": {"json": "float", "sample": 0.4857934, "n": 1, "gui": "Reconstruction", "type": "float"}, "Passes": {"json": "int", "sample": 3, "n": 1, "gui": "Passes", "type": "int"}}
+  },
+  "Height": {
+   "type": "QuadSpinner.Gaea.Nodes.Height, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Mask", "In"]]}],
+   "params": {"Range": {"json": "object", "sample": {"X": 0.70590675, "Y": 0.7413439}, "n": 6, "keys": ["X", "Y"], "gui": "Range", "type": "float2"}, "Falloff": {"json": "float", "sample": 0.0001, "n": 5, "gui": "Falloff", "type": "float"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Hemisphere": {
+   "type": "QuadSpinner.Gaea.Nodes.Hemisphere, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Height": {"json": "float", "sample": 0.4857934, "n": 1, "gui": "Height", "type": "float"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}, "Flatten": {"json": "bool", "sample": true, "n": 1, "gui": "Flatten", "type": "bool"}}
+  },
+  "Hillify": {
+   "type": "QuadSpinner.Gaea.Nodes.Hillify, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Hills", "Out"]],
+   "params": {"Coverage": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Coverage", "type": "float"}, "Creep": {"json": "str", "sample": "Aggressive", "n": 1, "gui": "Creep", "type": "enum"}, "Surface": {"json": "str", "sample": "Smooth", "n": 0, "gui": "Surface", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 46643, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "HydroFix": {
+   "type": "QuadSpinner.Gaea.Nodes.HydroFix, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Downcutting": {"json": "float", "sample": 1.0, "n": 1, "gui": "Downcutting", "type": "float"}}
+  },
+  "IceFloe": {
+   "type": "QuadSpinner.Gaea.Nodes.IceFloe, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["WaterDepth", "In, Required"], ["Color", "In"], ["ColorMap", "Out"], ["Ice", "Out"]],
+   "params": {"Size": {"json": "float", "sample": 0.25, "n": 0, "gui": "Size", "type": "float", "proof": "swarm"}, "Density": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Density", "type": "float"}, "Layers": {"json": "float", "sample": 0.25, "n": 0, "gui": "Layers", "type": "float", "proof": "swarm"}, "Thickness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Thickness", "type": "float", "proof": "swarm"}, "Shaper1": {"json": "float", "sample": 0.25, "n": 0, "gui": "Shaper 1", "type": "float", "proof": "swarm"}, "Shaper2": {"json": "float", "sample": 0.25, "n": 0, "gui": "Shaper 2", "type": "float", "proof": "swarm"}, "Reverse": {"json": "bool", "sample": true, "n": 1, "gui": "Reverse", "type": "bool"}, "Reverse2": {"json": "bool", "sample": true, "n": 0, "gui": "Reverse 2", "type": "bool", "proof": "swarm"}, "Seed": {"json": "int", "sample": 4971, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Island": {
+   "type": "QuadSpinner.Gaea.Nodes.Island, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.48584482, "n": 1, "gui": "Size", "type": "float"}, "Chaos": {"json": "float", "sample": 0.85, "n": 0, "gui": "Chaos", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 44046, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Lake": {
+   "type": "QuadSpinner.Gaea.Nodes.Lake, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Precipitation", "In"], ["Water", "Out"], ["Depth", "Out"], ["Shore", "Out"], ["Surface", "Out"]],
+   "params": {"Type": {"json": "str", "sample": "Advanced", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "WaterLevel": {"json": "float", "sample": 0.25, "n": 0, "gui": "Water Level", "type": "float", "proof": "swarm"}, "RenderSurface": {"json": "bool", "sample": false, "n": 0, "gui": "Render Surface", "type": "bool", "proof": "swarm"}, "Precipitation": {"json": "float", "sample": 0.5, "n": 2, "gui": "Precipitation", "type": "float"}, "SmallLakes": {"json": "float", "sample": 1.0, "n": 1, "gui": "Small Lakes", "type": "float"}, "FloodControl": {"json": "bool", "sample": false, "n": 2, "gui": "Flood Control", "type": "bool"}, "WaterFloor": {"json": "float", "sample": 0.442189, "n": 1, "gui": "Water Floor", "type": "float"}, "ShoreSize": {"json": "float", "sample": 1.0, "n": 1, "gui": "Shore Size", "type": "float"}, "AltitudeBias": {"json": "float", "sample": 0.9927017, "n": 1, "gui": "Altitude Bias", "type": "float"}, "SizeBias": {"json": "float", "sample": 0.8102446, "n": 1, "gui": "Size Bias", "type": "float"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "Layers": {
+   "type": "QuadSpinner.Gaea.Nodes.Layers, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Layer1", "In"], ["Mask1", "In"]],
+   "params": {"PortCount": {"json": "int", "sample": 3, "n": 1}, "Blend2": {"json": "float", "sample": 0.325777, "n": 1}}
+  },
+  "Lichtenberg": {
+   "type": "QuadSpinner.Gaea.Nodes.Lichtenberg, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "B", "n": 1, "gui": "Style", "type": "enum"}, "Scale": {"json": "float", "sample": 0.21807365, "n": 1, "gui": "Scale", "type": "float"}, "Complexity": {"json": "int", "sample": 3, "n": 0, "gui": "Complexity", "type": "int", "proof": "swarm"}, "Depth": {"json": "float", "sample": 0.25, "n": 0, "gui": "Depth", "type": "float", "proof": "swarm"}, "Expand": {"json": "float", "sample": 0.25, "n": 0, "gui": "Expand", "type": "float", "proof": "swarm"}, "Bias": {"json": "float", "sample": 0.25, "n": 0, "gui": "Bias", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 47657, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "LightX": {
+   "type": "QuadSpinner.Gaea.Nodes.LightX, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Texture", "In"], ["Diffuse", "Out"], ["Shadow", "Out"], ["AO", "Out"]],
+   "params": {"DirectionSelection": {"json": "str", "sample": "Geographic", "n": 0, "gui": "Direction Selection", "type": "enum", "proof": "swarm"}, "SunAzimuth": {"json": "float", "sample": 80.40721, "n": 2, "gui": "Sun Azimuth", "type": "float"}, "SunElevation": {"json": "float", "sample": 27.169535, "n": 2, "gui": "Sun Elevation", "type": "float"}, "AngularDiameter": {"json": "float", "sample": 1.8674895, "n": 2, "gui": "Angular Diameter", "type": "float"}, "DirectLight": {"json": "bool", "sample": false, "n": 0, "gui": "Direct Light", "type": "bool", "proof": "swarm"}, "Shadows": {"json": "bool", "sample": false, "n": 0, "gui": "Shadows", "type": "bool", "proof": "swarm"}, "AmbientLight": {"json": "bool", "sample": false, "n": 0, "gui": "Ambient Light", "type": "bool", "proof": "swarm"}, "AmbientOcclusion": {"json": "bool", "sample": false, "n": 0, "gui": "Ambient Occlusion", "type": "bool", "proof": "swarm"}, "Quality": {"json": "str", "sample": "Ultra", "n": 2, "gui": "Quality", "type": "enum"}, "Exposure": {"json": "float", "sample": 1.0901886, "n": 1, "gui": "Exposure", "type": "float"}, "SunIntensity": {"json": "float", "sample": 1.2078596, "n": 2, "gui": "Sun Intensity", "type": "float"}, "AmbientIntensity": {"json": "float", "sample": 0.9974018, "n": 1, "gui": "Ambient Intensity", "type": "float"}, "AirDensity": {"json": "float", "sample": 0.59207535, "n": 2, "gui": "Air Density", "type": "float"}, "Haze": {"json": "float", "sample": 0.3543358, "n": 2, "gui": "Haze", "type": "float"}, "Ozone": {"json": "float", "sample": 2.0, "n": 1, "gui": "Ozone", "type": "float"}, "AutomaticColors": {"json": "bool", "sample": false, "n": 0, "gui": "Automatic Colors", "type": "bool", "proof": "swarm"}, "GroundBrightness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Ground Brightness", "type": "float", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "LineNoise": {
+   "type": "QuadSpinner.Gaea.Nodes.LineNoise, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"BucketSize": {"json": "str", "sample": "X2", "n": 0, "gui": "Bucket Size", "type": "enum", "proof": "swarm"}, "Style": {"json": "str", "sample": "Soft", "n": 1, "gui": "Style", "type": "enum"}, "Clamp": {"json": "float", "sample": 0.25, "n": 0, "gui": "Clamp", "type": "float", "proof": "swarm"}, "Direction": {"json": "int", "sample": 3, "n": 0, "gui": "Direction", "type": "int", "proof": "swarm"}, "Seed": {"json": "int", "sample": 37205, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "LinearGradient": {
+   "type": "QuadSpinner.Gaea.Nodes.LinearGradient, Gaea.Nodes",
+   "version": null,
+   "instances": 5,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Direction": {"json": "int", "sample": 270, "n": 3, "gui": "Direction", "type": "int"}, "Edge": {"json": "str", "sample": "Clip", "n": 1}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "LoopBegin": {
+   "type": "QuadSpinner.Gaea.Nodes.LoopBegin, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Processes", "In"]],
+   "params": {}
+  },
+  "LoopEnd": {
+   "type": "QuadSpinner.Gaea.Nodes.LoopEnd, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Processes", "In"]],
+   "params": {"Primed": {"json": "bool", "sample": true, "n": 1}, "Loops": {"json": "int", "sample": 15, "n": 1, "gui": "Loops", "type": "int"}, "Seed": {"json": "int", "sample": 18369, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Mask": {
+   "type": "QuadSpinner.Gaea.Nodes.Mask, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["In2", "In"], ["Mask", "In"]],
+   "params": {},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Match": {
+   "type": "QuadSpinner.Gaea.Nodes.Match, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Reference", "In, Required"]],
+   "params": {"Mode": {"json": "str", "sample": "Histogram", "n": 1, "gui": "Mode", "type": "enum"}}
+  },
+  "MathX": {
+   "type": "QuadSpinner.Gaea.Nodes.MathX, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"], ["b", "In"], ["c", "In"]],
+   "params": {"NormalizedCoordinates": {"json": "bool", "sample": true, "n": 1, "gui": "Normalized Coordinates", "type": "bool"}}
+  },
+  "Median": {
+   "type": "QuadSpinner.Gaea.Nodes.Median, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Mode": {"json": "str", "sample": "Advanced", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}, "Strength": {"json": "str", "sample": "X2", "n": 0, "gui": "Strength", "type": "enum", "proof": "swarm"}, "Iterations": {"json": "int", "sample": 3, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "Quality": {"json": "str", "sample": "Medium", "n": 0, "gui": "Quality", "type": "enum", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Small"], "RenderIntentOverride": ["Mask"], "StateOverride": ["Bypassed"]}
+  },
+  "Mesher": {
+   "type": "QuadSpinner.Gaea.Nodes.Mesher, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Format": {"json": "str", "sample": "FBX", "n": 1, "gui": "Format", "type": "enum"}, "Scale": {"json": "str", "sample": "Meter", "n": 0, "gui": "Scale", "type": "enum", "proof": "swarm"}, "Topology": {"json": "str", "sample": "Quads", "n": 0, "gui": "Topology", "type": "enum", "proof": "swarm"}, "VerticesPerSide": {"json": "int", "sample": 4477, "n": 1, "gui": "Vertices Per Side", "type": "int"}, "CreateNormals": {"json": "bool", "sample": true, "n": 0, "gui": "Create Normals", "type": "bool", "proof": "swarm"}, "CreateUVs": {"json": "bool", "sample": true, "n": 0, "gui": "Create UVs", "type": "bool", "proof": "swarm"}, "CenterPivot": {"json": "bool", "sample": false, "n": 0, "gui": "Center Pivot", "type": "bool", "proof": "swarm"}, "LevelofDetail": {"json": "str", "sample": "LOD1", "n": 0, "gui": "Level of Detail", "type": "enum", "proof": "swarm"}}
+  },
+  "Meshify": {
+   "type": "QuadSpinner.Gaea.Nodes.Meshify, Gaea.Nodes",
+   "version": 1,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Texture", "In"], ["Color", "Out"], ["Hash", "Out"]],
+   "params": {"Seed": {"json": "int", "sample": 63431, "n": 1, "gui": "Seed", "type": "int"}, "DetailSensitivity": {"json": "float", "sample": 0.7565904, "n": 1, "gui": "Detail Sensitivity", "type": "float"}}
+  },
+  "Mixer": {
+   "type": "QuadSpinner.Gaea.Nodes.Mixer, Gaea.Nodes",
+   "version": 2,
+   "instances": 7,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Terrain", "In"], ["Layer1", "In"], ["Mask1", "In"], ["MaskOut1", "Out"]],
+   "port_variants": [{"n": 2, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Terrain", "In"], ["Layer1", "In"], ["Mask1", "In"], ["MaskOut1", "Out"], ["Layer2", "In"], ["Mask2", "In"], ["MaskOut2", "Out"], ["Layer3", "In"], ["Mask3", "In"], ["MaskOut3", "Out"]]}, {"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Terrain", "In"], ["Layer1", "In"], ["Mask1", "In"], ["Layer2", "In"], ["Mask2", "In"]]}, {"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Terrain", "In"], ["Layer1", "In"], ["Mask1", "In"], ["MaskOut1", "Out"], ["Layer2", "In"], ["Mask2", "In"], ["MaskOut2", "Out"]]}, {"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Terrain", "In"], ["Layer1", "In"], ["Mask1", "In"], ["MaskOut1", "Out"], ["Layer2", "In"], ["Mask2", "In"], ["MaskOut2", "Out"], ["Layer3", "In"], ["Mask3", "In"], ["MaskOut3", "Out"], ["Layer4", "In"], ["Mask4", "In"], ["MaskOut4", "Out"]]}],
+   "params": {"PortCount": {"json": "int", "sample": 6, "n": 7}, "Layer1": {"json": "object", "sample": {"Mask": "Both", "Range": {"Y": 0.5149017}, "Range2": {"Y": 0.7888396}, "Falloff": 0.052716263, "Falloff2": 0.09470749, "Warp": 0.5866136, "Size": 0.13468659, "Color": {"R": 0.9046612, "G": 0.097587354, "B": 0.2961383}}, "n": 7, "keys": ["Mask", "Range", "Range2", "Falloff", "Falloff2", "Warp", "Size", "Color", "Order"]}, "Layer2": {"json": "object", "sample": {"Mask": "Both", "Range": {"X": 0.06277742, "Y": 0.2390615}, "Range2": {"Y": 0.7812302}, "Falloff": 0.06607711, "Falloff2": 0.10126066, "Warp": 1.0, "Size": 0.10588397, "Color": {"R": 0.25818288, "G": 0.8307699, "B": 0.9559733}, "Order": 1, "Index": 1}, "n": 7, "keys": ["Mask", "Range", "Range2", "Falloff", "Falloff2", "Warp", "Size", "Color", "Order", "Index"]}, "Layer3": {"json": "object", "sample": {"Range": {"X": 0.11794546, "Y": 0.18909883}, "Falloff": 0.05653365, "Warp": 1.0, "Size": 0.4803182, "Color": {"R": 1.0, "G": 0.8796224, "B": 0.09530747}, "Order": 2, "Index": 2}, "n": 7, "keys": ["BlendMode", "Blending", "Range", "Falloff", "Warp", "Size", "Color", "Order", "Index"]}, "Layer4": {"json": "object", "sample": {"Mask": "Slope", "Range": {"X": 0.45185187, "Y": 0.6481481}, "Falloff": 0.087431565, "Warp": 0.22280702, "Color": {"R": 0.2622507, "G": 0.38642946, "B": 0.8468732}, "Order": 4, "Index": 3}, "n": 7, "keys": ["Mask", "Range", "Falloff", "Warp", "Color", "Order", "Index"]}, "Layer5": {"json": "object", "sample": {"Range": {"X": 0.75, "Y": 1.0}, "Order": 4, "Index": 4}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer6": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 5, "Index": 5}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer7": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 6, "Index": 6}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer8": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 7, "Index": 7}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer9": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 8, "Index": 8}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer10": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 9, "Index": 9}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer11": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 10, "Index": 10}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer12": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 11, "Index": 11}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer13": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 12, "Index": 12}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer14": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 13, "Index": 13}, "n": 7, "keys": ["Range", "Order", "Index"]}, "Layer15": {"json": "object", "sample": {"Range": {"X": 0.9, "Y": 1.0}, "Order": 14, "Index": 14}, "n": 7, "keys": ["Range", "Order", "Index"]}, "PreserveMasks": {"json": "bool", "sample": true, "n": 1, "gui": "Preserve Masks", "type": "bool"}}
+  },
+  "Mountain": {
+   "type": "QuadSpinner.Gaea.Nodes.Mountain, Gaea.Nodes",
+   "version": null,
+   "instances": 49,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.8749792, "n": 10, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 3.0, "n": 13, "gui": "Height", "type": "float"}, "Style": {"json": "str", "sample": "Strata", "n": 10, "gui": "Style", "type": "enum"}, "Bulk": {"json": "str", "sample": "High", "n": 5, "gui": "Bulk", "type": "enum"}, "ReduceDetails": {"json": "bool", "sample": true, "n": 2, "gui": "Reduce Details", "type": "bool"}, "Seed": {"json": "int", "sample": 18013, "n": 49, "gui": "Seed", "type": "int"}, "X": {"json": "float", "sample": 0.18429999, "n": 3, "gui": "X", "type": "float"}, "Y": {"json": "float", "sample": 0.8287, "n": 3, "gui": "Y", "type": "float"}}
+  },
+  "MountainRange": {
+   "type": "QuadSpinner.Gaea.Nodes.MountainRange, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.4875156, "n": 2, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 1.3012156, "n": 2, "gui": "Height", "type": "float"}, "Style": {"json": "str", "sample": "Alpine", "n": 1, "gui": "Style", "type": "enum"}, "Bulk": {"json": "str", "sample": "High", "n": 1, "gui": "Bulk", "type": "enum"}, "Seed": {"json": "int", "sample": 9810, "n": 3, "gui": "Seed", "type": "int"}}
+  },
+  "MountainSide": {
+   "type": "QuadSpinner.Gaea.Nodes.MountainSide, Gaea.Nodes",
+   "version": null,
+   "instances": 5,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.9839234, "n": 1, "gui": "Scale", "type": "float"}, "Detail": {"json": "float", "sample": 0.013478402, "n": 1, "gui": "Detail", "type": "float"}, "Type": {"json": "str", "sample": "Peak", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "Style": {"json": "str", "sample": "Alpine", "n": 1, "gui": "Style", "type": "enum"}, "Direction": {"json": "int", "sample": 3, "n": 0, "gui": "Direction", "type": "int", "proof": "swarm"}, "Seed": {"json": "int", "sample": 51156, "n": 5, "gui": "Seed", "type": "int"}}
+  },
+  "MultiFractal": {
+   "type": "QuadSpinner.Gaea.Nodes.MultiFractal, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"NoiseType": {"json": "str", "sample": "Billowy", "n": 1, "gui": "Noise Type", "type": "enum"}, "Octaves": {"json": "int", "sample": 3, "n": 0, "gui": "Octaves", "type": "int", "proof": "swarm"}, "Size": {"json": "float", "sample": 0.23973657, "n": 2}, "FeatureSize": {"json": "float", "sample": 0.18886001, "n": 2}, "FractalGain": {"json": "float", "sample": 0.3581565, "n": 2}, "EdgeSmoothing": {"json": "float", "sample": 0.046606045, "n": 1, "gui": "Edge smoothing", "type": "float"}, "Seed": {"json": "int", "sample": 16336, "n": 2, "gui": "Seed", "type": "int"}, "Variation": {"json": "float", "sample": -1.479254, "n": 2, "gui": "Variation", "type": "float"}, "Smoothness": {"json": "float", "sample": -0.045469306, "n": 1, "gui": "Smoothness", "type": "float"}, "VariationContrast": {"json": "float", "sample": 0.11488039, "n": 2}, "Damping": {"json": "float", "sample": 0.82646304, "n": 2, "gui": "Damping", "type": "float"}, "Bias": {"json": "float", "sample": 0.37854943, "n": 1, "gui": "Bias", "type": "float"}, "Rotation": {"json": "float", "sample": 35.77785, "n": 1, "gui": "Rotation", "type": "float"}, "Anisotropy": {"json": "float", "sample": 0.25, "n": 0, "gui": "Anisotropy", "type": "float", "proof": "swarm"}, "OffsetX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset X", "type": "float", "proof": "swarm"}, "OffsetY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset Y", "type": "float", "proof": "swarm"}, "Perturb": {"json": "str", "sample": "Simple", "n": 0, "gui": "Perturb", "type": "enum", "proof": "swarm"}, "RelativeWarpSize": {"json": "float", "sample": 0.8632267, "n": 1}, "WarpStrength": {"json": "float", "sample": 0.44803506, "n": 1}, "WarpComplexity": {"json": "int", "sample": 2, "n": 1}, "WarpRoughness": {"json": "float", "sample": 0.3126827, "n": 1}, "WarpAttenuation": {"json": "float", "sample": 0.23562846, "n": 1}, "WarpIterations": {"json": "int", "sample": 8, "n": 1}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "Noise": {
+   "type": "QuadSpinner.Gaea.Nodes.Noise, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"NoiseType": {"json": "str", "sample": "Perlin", "n": 1, "gui": "Noise Type", "type": "enum"}, "Height": {"json": "float", "sample": 0.02452856, "n": 1, "gui": "Height", "type": "float"}, "BlendMode": {"json": "str", "sample": "Subtract", "n": 1, "gui": "Blend Mode", "type": "enum"}, "Seed": {"json": "int", "sample": 48302, "n": 4, "gui": "Seed", "type": "int"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Normals": {
+   "type": "QuadSpinner.Gaea.Nodes.Normals, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "Detail", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "Width": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Width", "type": "float"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "UpAxis": {"json": "str", "sample": "ZUp", "n": 1, "gui": "Up Axis", "type": "enum"}}
+  },
+  "Occlusion": {
+   "type": "QuadSpinner.Gaea.Nodes.Occlusion, Gaea.Nodes",
+   "version": 2,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Strength": {"json": "float", "sample": 5.411837, "n": 1, "gui": "Strength", "type": "float"}, "Octaves": {"json": "int", "sample": 5, "n": 1, "gui": "Octaves", "type": "int"}}
+  },
+  "Origami": {
+   "type": "QuadSpinner.Gaea.Nodes.Origami, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Amount": {"json": "float", "sample": 0.5412296, "n": 1, "gui": "Amount", "type": "float"}, "Seed": {"json": "int", "sample": 31852, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Outcrops": {
+   "type": "QuadSpinner.Gaea.Nodes.Outcrops, Gaea.Nodes",
+   "version": null,
+   "instances": 18,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Variations": {"json": "int", "sample": 6, "n": 5, "gui": "Variations", "type": "int"}, "Strata": {"json": "float", "sample": 0.7292135, "n": 5, "gui": "Strata", "type": "float"}, "Density": {"json": "float", "sample": 0.6851753, "n": 4, "gui": "Density", "type": "float"}, "Shape": {"json": "float", "sample": -0.45243445, "n": 3, "gui": "Shape", "type": "float"}, "Chipped": {"json": "bool", "sample": false, "n": 5, "gui": "Chipped", "type": "bool"}, "Seed": {"json": "int", "sample": 51558, "n": 18, "gui": "Seed", "type": "int"}, "Size": {"json": "object", "sample": {"X": 0.25959715, "Y": 0.6595971}, "n": 6, "keys": ["X", "Y"], "gui": "Size", "type": "float2"}, "Height": {"json": "object", "sample": {"X": 0.014653435, "Y": 0.18113783}, "n": 12, "keys": ["X", "Y"], "gui": "Height", "type": "float2"}, "Rotation": {"json": "object", "sample": {"Y": 1.0}, "n": 5, "keys": ["Y"], "gui": "Rotation", "type": "float2"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Pattern": {
+   "type": "QuadSpinner.Gaea.Nodes.Nodes.Processor.Pattern, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.06552173, "n": 1, "gui": "Size", "type": "float"}, "Spacing": {"json": "float", "sample": 0.21330635, "n": 1, "gui": "Spacing", "type": "float"}, "Steps": {"json": "int", "sample": 3, "n": 0, "gui": "Steps", "type": "int", "proof": "swarm"}, "Direction": {"json": "int", "sample": 3, "n": 0, "gui": "Direction", "type": "int", "proof": "swarm"}, "Type": {"json": "str", "sample": "Grid", "n": 1, "gui": "Type", "type": "enum"}, "PixelSize": {"json": "int", "sample": 3, "n": 0, "gui": "Pixel Size", "type": "int", "proof": "swarm"}}
+  },
+  "Peaks": {
+   "type": "QuadSpinner.Gaea.Nodes.Peaks, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Falloff": {"json": "float", "sample": 0.51318085, "n": 1, "gui": "Falloff", "type": "float"}, "Precise": {"json": "bool", "sample": true, "n": 1, "gui": "Precise", "type": "bool"}}
+  },
+  "Perlin": {
+   "type": "QuadSpinner.Gaea.Nodes.Perlin, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "Ridged", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Octaves": {"json": "int", "sample": 3, "n": 0, "gui": "Octaves", "type": "int", "proof": "swarm"}, "ScaleX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale X", "type": "float", "proof": "swarm"}, "ScaleY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale Y", "type": "float", "proof": "swarm"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}, "Gain": {"json": "float", "sample": 0.3428061, "n": 1, "gui": "Gain", "type": "float"}, "Clamp": {"json": "float", "sample": 0.44024032, "n": 1}, "Seed": {"json": "int", "sample": 44053, "n": 2, "gui": "Seed", "type": "int"}, "Frequency": {"json": "float", "sample": 0.08168236, "n": 1, "gui": "Frequency", "type": "float"}, "Amplitude": {"json": "float", "sample": 0.25, "n": 0, "gui": "Amplitude", "type": "float", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Pixelate": {
+   "type": "QuadSpinner.Gaea.Nodes.Pixelate, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.87663865, "n": 1, "gui": "Size", "type": "float"}, "Autosize": {"json": "bool", "sample": true, "n": 1, "gui": "Autosize", "type": "bool"}, "Antialias": {"json": "bool", "sample": false, "n": 0, "gui": "Antialias", "type": "bool", "proof": "swarm"}}
+  },
+  "Plates": {
+   "type": "QuadSpinner.Gaea.Nodes.Plates, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Range": {"json": "float", "sample": 0.25, "n": 0, "gui": "Range", "type": "float", "proof": "swarm"}, "Falloff": {"json": "float", "sample": 0.25, "n": 0, "gui": "Falloff", "type": "float", "proof": "swarm"}, "Warp": {"json": "float", "sample": 0.25, "n": 0, "gui": "Warp", "type": "float", "proof": "swarm"}, "Angle": {"json": "float", "sample": 0.25, "n": 0, "gui": "Angle", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 6683, "n": 2, "gui": "Seed", "type": "int"}}
+  },
+  "Pockmarks": {
+   "type": "QuadSpinner.Gaea.Nodes.Pockmarks, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "object", "sample": {"X": 0.4, "Y": 0.85074073}, "n": 1, "keys": ["X", "Y"], "gui": "Size", "type": "float2"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Height": {"json": "float", "sample": 0.99220175, "n": 1}, "Density": {"json": "float", "sample": 0.5524792, "n": 1, "gui": "Density", "type": "float"}, "Multiplier": {"json": "float", "sample": 0.25, "n": 0, "gui": "Multiplier", "type": "float", "proof": "swarm"}, "Invert": {"json": "bool", "sample": true, "n": 0, "gui": "Invert", "type": "bool", "proof": "swarm"}, "Seed": {"json": "int", "sample": 55381, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "PointCloud": {
+   "type": "QuadSpinner.Gaea.Nodes.PointCloud, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Format": {"json": "str", "sample": "XYZ", "n": 1, "gui": "Format", "type": "enum"}, "Scale": {"json": "str", "sample": "Meter", "n": 0, "gui": "Scale", "type": "enum", "proof": "swarm"}, "CenterPivot": {"json": "bool", "sample": false, "n": 1, "gui": "Center Pivot", "type": "bool"}}
+  },
+  "RGBMerge": {
+   "type": "QuadSpinner.Gaea.Nodes.RGBMerge, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["In2", "In, Required"], ["In3", "In, Required"]],
+   "params": {"EnhanceR": {"json": "str", "sample": "Equalize", "n": 1, "gui": "Enhance R", "type": "enum"}, "EnhanceG": {"json": "str", "sample": "Equalize", "n": 1, "gui": "Enhance G", "type": "enum"}, "EnhanceB": {"json": "str", "sample": "Equalize", "n": 1, "gui": "Enhance B", "type": "enum"}}
+  },
+  "RGBSplit": {
+   "type": "QuadSpinner.Gaea.Nodes.RGBSplit, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["R", "Out"], ["G", "Out"], ["B", "Out"]],
+   "params": {"AutolevelChannels": {"json": "bool", "sample": true, "n": 1, "gui": "Autolevel Channels", "type": "bool"}}
+  },
+  "RadialGradient": {
+   "type": "QuadSpinner.Gaea.Nodes.RadialGradient, Gaea.Nodes",
+   "version": null,
+   "instances": 13,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.59005195, "n": 4, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 0.4734217, "n": 2, "gui": "Height", "type": "float"}, "X": {"json": "float", "sample": 0.361, "n": 3, "gui": "X", "type": "float"}, "Y": {"json": "float", "sample": 0.07989997, "n": 3, "gui": "Y", "type": "float"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Recurve": {
+   "type": "QuadSpinner.Gaea.Nodes.Recurve, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Power": {"json": "float", "sample": 0.6582962, "n": 1, "gui": "Power", "type": "float"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Iterations": {"json": "int", "sample": 7, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "Style": {"json": "str", "sample": "Outward", "n": 1, "gui": "Style", "type": "enum"}}
+  },
+  "Repeat": {
+   "type": "QuadSpinner.Gaea.Nodes.Repeat, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Color", "In"], ["Texture", "Out"]],
+   "params": {"Tiles": {"json": "int", "sample": 4, "n": 1, "gui": "Tiles", "type": "int"}}
+  },
+  "Reseed": {
+   "type": "QuadSpinner.Gaea.Nodes.Reseed, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Seed": {"json": "int", "sample": 57964, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Ridge": {
+   "type": "QuadSpinner.Gaea.Nodes.Ridge, Gaea.Nodes",
+   "version": null,
+   "instances": 10,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.6117246, "n": 1, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 1.8364307, "n": 6, "gui": "Height", "type": "float"}, "Definition": {"json": "float", "sample": 0.3514109, "n": 5, "gui": "Definition", "type": "float"}, "Seed": {"json": "int", "sample": 9358, "n": 10, "gui": "Seed", "type": "int"}, "ScaleX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale X", "type": "float", "proof": "swarm"}, "ScaleY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale Y", "type": "float", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "Rivers": {
+   "type": "QuadSpinner.Gaea.Nodes.Rivers, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Headwaters", "In"], ["Rivers", "Out"], ["Depth", "Out"], ["Surface", "Out"], ["Direction", "Out"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Headwaters", "In"], ["Depth", "Out"], ["Surface", "Out"], ["Direction", "Out"]]}],
+   "params": {"Water": {"json": "float", "sample": 1.0, "n": 5, "gui": "Water", "type": "float"}, "Width": {"json": "float", "sample": 1.0, "n": 5, "gui": "Width", "type": "float"}, "Depth": {"json": "float", "sample": 0.47137195, "n": 3, "gui": "Depth", "type": "float"}, "Downcutting": {"json": "float", "sample": 0.03296525, "n": 2, "gui": "Downcutting", "type": "float"}, "RiverValleyWidth": {"json": "str", "sample": "minus4", "n": 3, "gui": "River Valley Width", "type": "enum"}, "Headwaters": {"json": "int", "sample": 312, "n": 5, "gui": "Headwaters", "type": "int"}, "RenderSurface": {"json": "bool", "sample": false, "n": 1, "gui": "Render Surface", "type": "bool"}, "Seed": {"json": "int", "sample": 10279, "n": 6, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "RockMap": {
+   "type": "QuadSpinner.Gaea.Nodes.RockMap, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Coverage": {"json": "float", "sample": 0.25, "n": 0, "gui": "Coverage", "type": "float", "proof": "swarm"}, "Density": {"json": "float", "sample": 0.25, "n": 0, "gui": "Density", "type": "float", "proof": "swarm"}}
+  },
+  "RockNoise": {
+   "type": "QuadSpinner.Gaea.Nodes.RockNoise, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "object", "sample": {"X": 0.33339033, "Y": 0.7333904}, "n": 1, "keys": ["X", "Y"], "gui": "Size", "type": "float2"}, "Variety": {"json": "int", "sample": 2, "n": 1, "gui": "Variety", "type": "int"}, "Octaves": {"json": "int", "sample": 40, "n": 1, "gui": "Octaves", "type": "int"}, "Seed": {"json": "int", "sample": 40480, "n": 1, "gui": "Seed", "type": "int"}, "Style": {"json": "str", "sample": "B", "n": 1, "gui": "Style", "type": "enum"}},
+   "extra": {"RenderIntentOverride": ["Heightfield"]}
+  },
+  "Rockscape": {
+   "type": "QuadSpinner.Gaea.Nodes.Rockscape, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.25, "n": 0, "gui": "Size", "type": "float", "proof": "swarm"}, "Erosion": {"json": "float", "sample": 0.25, "n": 0, "gui": "Erosion", "type": "float", "proof": "swarm"}, "Breakage": {"json": "float", "sample": 0.85, "n": 0, "gui": "Breakage", "type": "float", "proof": "swarm"}, "Roughness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Roughness", "type": "float", "proof": "swarm"}, "Jitter": {"json": "float", "sample": 0.25, "n": 0, "gui": "Jitter", "type": "float", "proof": "swarm"}, "Clusters": {"json": "str", "sample": "Large", "n": 0, "gui": "Clusters", "type": "enum", "proof": "swarm"}, "Relief": {"json": "str", "sample": "Sharp", "n": 0, "gui": "Relief", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 34479, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Roughen": {
+   "type": "QuadSpinner.Gaea.Nodes.Roughen, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Width": {"json": "float", "sample": 0.25, "n": 0, "gui": "Width", "type": "float", "proof": "swarm"}, "Depth": {"json": "float", "sample": 0.43348035, "n": 1, "gui": "Depth", "type": "float"}, "Oriented": {"json": "bool", "sample": true, "n": 1, "gui": "Oriented", "type": "bool"}}
+  },
+  "Route": {
+   "type": "QuadSpinner.Gaea.Nodes.Route, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Input2", "In"], ["Input3", "In"], ["Input4", "In"], ["Input5", "In"], ["Input6", "In"], ["Input7", "In"], ["Input8", "In"], ["Input9", "In"], ["Input10", "In"]],
+   "params": {}
+  },
+  "Rugged": {
+   "type": "QuadSpinner.Gaea.Nodes.Rugged, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "B", "n": 0, "gui": "Style", "type": "enum", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 4692, "n": 3, "gui": "Seed", "type": "int"}}
+  },
+  "Sand": {
+   "type": "QuadSpinner.Gaea.Nodes.Sand, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Direction": {"json": "int", "sample": 3, "n": 0, "gui": "Direction", "type": "int", "proof": "swarm"}, "Chaos": {"json": "float", "sample": 0.34334803, "n": 1, "gui": "Chaos", "type": "float"}, "Softness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Softness", "type": "float", "proof": "swarm"}, "Height": {"json": "float", "sample": 0.85, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "WarpByTerrain": {"json": "bool", "sample": true, "n": 1, "gui": "Warp by Terrain", "type": "bool"}, "Seed": {"json": "int", "sample": 12427, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Sandstone": {
+   "type": "QuadSpinner.Gaea.Nodes.Sandstone, Gaea.Nodes",
+   "version": null,
+   "instances": 38,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Layers", "Out"]],
+   "params": {"Passes": {"json": "int", "sample": 3, "n": 20, "gui": "Passes", "type": "int"}, "Iterations": {"json": "int", "sample": 5, "n": 3, "gui": "Iterations", "type": "int"}, "Spacing": {"json": "float", "sample": 0.31969118, "n": 19, "gui": "Spacing", "type": "float"}, "Intensity": {"json": "float", "sample": 0.87869436, "n": 4, "gui": "Intensity", "type": "float"}, "Convexity": {"json": "float", "sample": 0.2707024, "n": 10, "gui": "Convexity", "type": "float"}, "Tilt": {"json": "float", "sample": 0.83212626, "n": 10, "gui": "Tilt", "type": "float"}, "Direction": {"json": "int", "sample": 90, "n": 8, "gui": "Direction", "type": "int"}, "Chaos": {"json": "float", "sample": 0.38808897, "n": 13, "gui": "Chaos", "type": "float"}, "Seed": {"json": "int", "sample": 54375, "n": 38, "gui": "Seed", "type": "int"}, "Chipped": {"json": "bool", "sample": false, "n": 13, "gui": "Chipped", "type": "bool"}, "Chipping": {"json": "float", "sample": 0.32380432, "n": 3, "gui": "Chipping", "type": "float"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "SatMap": {
+   "type": "QuadSpinner.Gaea.Nodes.SatMap, Gaea.Nodes",
+   "version": null,
+   "instances": 61,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Library": {"json": "str", "sample": "Green", "n": 16, "gui": "Library", "type": "enum"}, "LibraryItem": {"json": "int", "sample": 176, "n": 61, "gui": "Library Item", "type": "int"}, "Range": {"json": "object", "sample": {"X": 0.14596567, "Y": 1.0}, "n": 4, "keys": ["X", "Y"], "gui": "Range", "type": "float2"}, "Bias": {"json": "float", "sample": -0.085952446, "n": 30, "gui": "Bias", "type": "float"}, "Enhance": {"json": "str", "sample": "Equalize", "n": 19, "gui": "Enhance", "type": "enum"}, "Reverse": {"json": "bool", "sample": true, "n": 9, "gui": "Reverse", "type": "bool"}, "Rough": {"json": "str", "sample": "Med", "n": 8, "gui": "Rough", "type": "enum"}, "Hue": {"json": "float", "sample": 0.25, "n": 0, "gui": "Hue", "type": "float", "proof": "swarm"}, "Saturation": {"json": "float", "sample": -0.24423514, "n": 5, "gui": "Saturation", "type": "float"}, "Lightness": {"json": "float", "sample": 0.48457292, "n": 3, "gui": "Lightness", "type": "float"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small", "Standard"]}
+  },
+  "Scree": {
+   "type": "QuadSpinner.Gaea.Nodes.Scree, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Guide", "In"], ["Stones", "Out"]],
+   "params": {"Scale": {"json": "float", "sample": 0.2025008, "n": 1, "gui": "Scale", "type": "float"}, "Density": {"json": "int", "sample": 2, "n": 1, "gui": "Density", "type": "int"}, "Spread": {"json": "float", "sample": 0.21565443, "n": 1, "gui": "Spread", "type": "float"}, "Edge": {"json": "float", "sample": 1.0, "n": 1, "gui": "Edge", "type": "float"}, "Seed": {"json": "int", "sample": 48788, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Sea": {
+   "type": "QuadSpinner.Gaea.Nodes.Sea, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Edge", "In"], ["Water", "Out"], ["Depth", "Out"], ["Shore", "Out"], ["Surface", "Out"]],
+   "params": {"Level": {"json": "float", "sample": 0.02, "n": 2, "gui": "Level", "type": "float"}, "CoastalErosion": {"json": "bool", "sample": false, "n": 1, "gui": "Coastal Erosion", "type": "bool"}, "ShoreSize": {"json": "float", "sample": 0.4672725, "n": 1, "gui": "Shore Size", "type": "float"}, "ShoreHeight": {"json": "float", "sample": 0.34018856, "n": 1, "gui": "Shore Height", "type": "float"}, "Variation": {"json": "float", "sample": 1.0, "n": 1, "gui": "Variation", "type": "float"}, "UniformVariations": {"json": "bool", "sample": false, "n": 1, "gui": "Uniform Variations", "type": "bool"}, "ExtraCliffDetails": {"json": "bool", "sample": false, "n": 0, "gui": "Extra Cliff Details", "type": "bool", "proof": "swarm"}, "RenderSurface": {"json": "bool", "sample": false, "n": 0, "gui": "Render Surface", "type": "bool", "proof": "swarm"}}
+  },
+  "Seamless": {
+   "type": "QuadSpinner.Gaea.Nodes.Seamless, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Color", "In"], ["Texture", "Out"]],
+   "params": {"Edge": {"json": "float", "sample": 0.9902167, "n": 1, "gui": "Edge", "type": "float"}}
+  },
+  "Sediments": {
+   "type": "QuadSpinner.Gaea.Nodes.Sediments, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Sediments", "Out"], ["Deposits", "Out"]],
+   "params": {"Type": {"json": "str", "sample": "Classic", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "Passes": {"json": "int", "sample": 6, "n": 3, "gui": "Passes", "type": "int"}, "Scale": {"json": "float", "sample": 0.07193894, "n": 3, "gui": "Scale", "type": "float"}}
+  },
+  "Shade": {
+   "type": "QuadSpinner.Gaea.Nodes.Shade, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Height", "In"]],
+   "params": {"RenderStyle": {"json": "str", "sample": "HillShade", "n": 1, "gui": "Render Style", "type": "enum"}, "SunAzimuth": {"json": "float", "sample": 45.0, "n": 3, "gui": "Sun Azimuth", "type": "float"}, "SunElevation": {"json": "float", "sample": 16.0, "n": 3, "gui": "Sun Elevation", "type": "float"}, "Sunlight": {"json": "float", "sample": 1.2295709, "n": 3, "gui": "Sunlight", "type": "float"}, "ShadeBias": {"json": "float", "sample": -0.6721782, "n": 3, "gui": "Shade Bias", "type": "float"}, "SoftShadows": {"json": "float", "sample": 0.1, "n": 3, "gui": "Soft Shadows", "type": "float"}, "ReflectedLight": {"json": "bool", "sample": false, "n": 1, "gui": "Reflected Light", "type": "bool"}}
+  },
+  "Shape": {
+   "type": "QuadSpinner.Gaea.Nodes.Shape, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Geometry": {"json": "str", "sample": "Rectangle", "n": 1, "gui": "Geometry", "type": "enum"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Thickness": {"json": "float", "sample": 0.5412296, "n": 1, "gui": "Thickness", "type": "float"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}}
+  },
+  "Shaper": {
+   "type": "QuadSpinner.Gaea.Nodes.Shaper, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Shape": {"json": "float", "sample": -0.15564361, "n": 1, "gui": "Shape", "type": "float"}, "MaintainFineDetails": {"json": "bool", "sample": true, "n": 1, "gui": "Maintain Fine Details", "type": "bool"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Sharpen": {
+   "type": "QuadSpinner.Gaea.Nodes.Sharpen, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Method": {"json": "str", "sample": "Edge", "n": 1, "gui": "Method", "type": "enum"}, "Amount": {"json": "float", "sample": 0.17688432, "n": 1, "gui": "Amount", "type": "float"}}
+  },
+  "Shatter": {
+   "type": "QuadSpinner.Gaea.Nodes.Shatter, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Shatters": {"json": "int", "sample": 3, "n": 0, "gui": "Shatters", "type": "int", "proof": "swarm"}, "Size": {"json": "float", "sample": 0.4361473, "n": 1, "gui": "Size", "type": "float"}, "Coverage": {"json": "float", "sample": 0.25, "n": 0, "gui": "Coverage", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 62462, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Shear": {
+   "type": "QuadSpinner.Gaea.Nodes.Shear, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Strength": {"json": "float", "sample": 0.7565904, "n": 1, "gui": "Strength", "type": "float"}, "Seed": {"json": "int", "sample": 52583, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Shrubs": {
+   "type": "QuadSpinner.Gaea.Nodes.Shrubs, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Inhibition", "In"], ["DeadZones", "Out"], ["Trees", "Out"], ["FreshWater", "Out"]],
+   "params": {"Shape": {"json": "str", "sample": "Big", "n": 1, "gui": "Shape", "type": "enum"}, "Seed": {"json": "int", "sample": 16033, "n": 1, "gui": "Seed", "type": "int"}, "Health": {"json": "float", "sample": 0.25, "n": 0, "gui": "Health", "type": "float", "proof": "swarm"}, "Spread": {"json": "float", "sample": 0.25, "n": 0, "gui": "Spread", "type": "float", "proof": "swarm"}, "Random": {"json": "float", "sample": 0.4680474, "n": 1, "gui": "Random", "type": "float"}, "SimulationBias": {"json": "float", "sample": 0.25, "n": 0, "gui": "Simulation Bias", "type": "float", "proof": "swarm"}, "DeadFlow": {"json": "float", "sample": 0.25, "n": 0, "gui": "Dead Flow", "type": "float", "proof": "swarm"}, "Chaos": {"json": "float", "sample": 0.25, "n": 0, "gui": "Chaos", "type": "float", "proof": "swarm"}}
+  },
+  "Slope": {
+   "type": "QuadSpinner.Gaea.Nodes.Slope, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Range": {"json": "object", "sample": {"Y": 1.424166}, "n": 2, "keys": ["Y"], "gui": "Range", "type": "float2"}, "Falloff": {"json": "float", "sample": 40.578766, "n": 2, "gui": "Falloff", "type": "float"}, "Type": {"json": "str", "sample": "Normalized", "n": 0, "gui": "Type", "type": "enum", "proof": "swarm"}, "MicroAccent": {"json": "float", "sample": 0.25, "n": 0, "gui": "Micro Accent", "type": "float", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "SlopeBlur": {
+   "type": "QuadSpinner.Gaea.Nodes.SlopeBlur, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Guide", "In, Required"]],
+   "params": {"Intensity": {"json": "float", "sample": 0.047979455, "n": 2, "gui": "Intensity", "type": "float"}, "Iterations": {"json": "int", "sample": 2, "n": 2, "gui": "Iterations", "type": "int"}, "Direction": {"json": "float", "sample": 180.0, "n": 1, "gui": "Direction", "type": "float"}, "Asymmetry": {"json": "float", "sample": 0.5002733, "n": 1, "gui": "Asymmetry", "type": "float"}, "Normalized": {"json": "bool", "sample": true, "n": 2, "gui": "Normalized", "type": "bool"}, "Window": {"json": "str", "sample": "Box", "n": 0, "gui": "Window", "type": "enum", "proof": "swarm"}, "Quality": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Quality", "type": "enum", "proof": "swarm"}, "Antialiasing": {"json": "str", "sample": "x4", "n": 0, "gui": "Antialiasing", "type": "enum", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "SlopeWarp": {
+   "type": "QuadSpinner.Gaea.Nodes.SlopeWarp, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Guide", "In, Required"]],
+   "params": {"Intensity": {"json": "float", "sample": 0.122916095, "n": 3, "gui": "Intensity", "type": "float"}, "Iterations": {"json": "int", "sample": 3, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "Direction": {"json": "float", "sample": -61.959553, "n": 1, "gui": "Direction", "type": "float"}, "Normalized": {"json": "bool", "sample": true, "n": 0, "gui": "Normalized", "type": "bool", "proof": "swarm"}, "Quality": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Quality", "type": "enum", "proof": "swarm"}, "Antialiasing": {"json": "str", "sample": "x4", "n": 0, "gui": "Antialiasing", "type": "enum", "proof": "swarm"}}
+  },
+  "Slump": {
+   "type": "QuadSpinner.Gaea.Nodes.Slump, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.20285597, "n": 3, "gui": "Scale", "type": "float"}, "Style": {"json": "str", "sample": "B", "n": 0, "gui": "Style", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 24045, "n": 4, "gui": "Seed", "type": "int"}}
+  },
+  "Snow": {
+   "type": "QuadSpinner.Gaea.Nodes.Snow, Gaea.Nodes",
+   "version": null,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["SnowMap", "In"], ["MeltMap", "In"], ["Snow", "Out"], ["Hard", "Out"], ["Depth", "Out"]],
+   "params": {"Duration": {"json": "float", "sample": 0.9391036, "n": 5, "gui": "Duration", "type": "float"}, "Intensity": {"json": "float", "sample": 0.8533615, "n": 6, "gui": "Intensity", "type": "float"}, "SettleThaw": {"json": "float", "sample": 1.0, "n": 6}, "MeltType": {"json": "str", "sample": "Directional", "n": 2, "gui": "Melt Type", "type": "enum"}, "Melt": {"json": "float", "sample": 0.11286132, "n": 3, "gui": "Melt", "type": "float"}, "MeltRemnants": {"json": "float", "sample": 0.22745286, "n": 1, "gui": "Melt Remnants", "type": "float"}, "Direction": {"json": "int", "sample": 185, "n": 1, "gui": "Direction", "type": "int"}, "SnowLine": {"json": "float", "sample": 0.11286132, "n": 5, "gui": "Snow Line", "type": "float"}, "SlipOffAngle": {"json": "float", "sample": 2.9668686, "n": 6, "gui": "Slip-off angle", "type": "float"}, "AdheredSnowMass": {"json": "float", "sample": 1.4566418, "n": 6, "gui": "Adhered snow mass", "type": "float"}, "ModelScale": {"json": "float", "sample": 13.069665, "n": 4, "gui": "Model scale", "type": "float"}, "RealScale": {"json": "bool", "sample": false, "n": 0, "gui": "Real Scale", "type": "bool", "proof": "swarm"}, "Verticality": {"json": "int", "sample": 7, "n": 0, "gui": "Verticality", "type": "int", "proof": "swarm"}, "Seed": {"json": "int", "sample": 57152, "n": 4, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Snowfield": {
+   "type": "QuadSpinner.Gaea.Nodes.Snowfield, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Snow", "Out"], ["Hard", "Out"], ["Depth", "Out"]],
+   "params": {"Cascades": {"json": "int", "sample": 25, "n": 2, "gui": "Cascades", "type": "int"}, "Duration": {"json": "float", "sample": 0.2, "n": 2, "gui": "Duration", "type": "float"}, "Intensity": {"json": "float", "sample": 0.15, "n": 2, "gui": "Intensity", "type": "float"}, "TaperSnowfall": {"json": "bool", "sample": true, "n": 0, "gui": "Taper Snowfall", "type": "bool", "proof": "swarm"}, "SettleDuration": {"json": "float", "sample": 0.85, "n": 0, "gui": "Settle Duration", "type": "float", "proof": "swarm"}, "Melt": {"json": "float", "sample": 0.25, "n": 0, "gui": "Melt", "type": "float", "proof": "swarm"}, "SnowLine": {"json": "float", "sample": 0.25, "n": 0, "gui": "Snow Line", "type": "float", "proof": "swarm"}, "SettleThaw": {"json": "float", "sample": 1.0, "n": 2}, "AdheredSnowMass": {"json": "float", "sample": 9.465735, "n": 1, "gui": "Adhered snow mass", "type": "float"}, "Flows": {"json": "bool", "sample": true, "n": 0, "gui": "Flows", "type": "bool", "proof": "swarm"}, "FlowsDepth": {"json": "float", "sample": 0.85, "n": 0, "gui": "Flows Depth", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 35120, "n": 2, "gui": "Seed", "type": "int"}, "SharpBuildup": {"json": "bool", "sample": true, "n": 0, "gui": "Sharp Buildup", "type": "bool", "proof": "swarm"}, "AlternateSnowfall": {"json": "bool", "sample": true, "n": 0, "gui": "Alternate Snowfall", "type": "bool", "proof": "swarm"}, "SurfaceDetails": {"json": "float", "sample": 0.25, "n": 0, "gui": "Surface Details", "type": "float", "proof": "swarm"}, "Direction": {"json": "str", "sample": "E", "n": 2, "gui": "Direction", "type": "enum"}}
+  },
+  "SoftClip": {
+   "type": "QuadSpinner.Gaea.Nodes.SoftClip, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Threshold", "In"]],
+   "params": {"ClipMode": {"json": "str", "sample": "BelowThreshold", "n": 1, "gui": "Clip Mode", "type": "enum"}, "Threshold": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Threshold", "type": "float"}}
+  },
+  "Soil": {
+   "type": "QuadSpinner.Gaea.Nodes.Soil, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Amount": {"json": "float", "sample": 0.2703867, "n": 1, "gui": "Amount", "type": "float"}, "Bias": {"json": "float", "sample": 0.51318085, "n": 1, "gui": "Bias", "type": "float"}}
+  },
+  "Splat": {
+   "type": "QuadSpinner.Gaea.Nodes.Splat, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["In2", "In"], ["In3", "In"], ["In4", "In"]],
+   "params": {"R": {"json": "float", "sample": 0.325777, "n": 1, "gui": "R", "type": "float"}, "Autolevel": {"json": "bool", "sample": true, "n": 1, "gui": "Autolevel", "type": "bool"}}
+  },
+  "Steps": {
+   "type": "QuadSpinner.Gaea.Nodes.Steps, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Density": {"json": "float", "sample": 1.0824133, "n": 1, "gui": "Density", "type": "float"}, "Seed": {"json": "int", "sample": 7395, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Stones": {
+   "type": "QuadSpinner.Gaea.Nodes.Stones, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Stones", "Out"]],
+   "params": {"Scale": {"json": "float", "sample": 0.325777, "n": 1, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "Density": {"json": "float", "sample": 0.25, "n": 0, "gui": "Density", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 7505, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Stratify": {
+   "type": "QuadSpinner.Gaea.Nodes.Stratify, Gaea.Nodes",
+   "version": null,
+   "instances": 15,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Layers", "Out"]],
+   "params": {"Spacing": {"json": "float", "sample": 0.013778451, "n": 12, "gui": "Spacing", "type": "float"}, "Octaves": {"json": "int", "sample": 9, "n": 2, "gui": "Octaves", "type": "int"}, "Intensity": {"json": "float", "sample": 0.5841077, "n": 4, "gui": "Intensity", "type": "float"}, "Shape": {"json": "float", "sample": -0.9878382, "n": 11, "gui": "Shape", "type": "float"}, "Seed": {"json": "int", "sample": 15846, "n": 15, "gui": "Seed", "type": "int"}, "TiltAmount": {"json": "float", "sample": 0.43037716, "n": 7, "gui": "Tilt Amount", "type": "float"}, "Direction": {"json": "int", "sample": 90, "n": 9, "gui": "Direction", "type": "int"}},
+   "extra": {"NodeSize": ["Small"], "RenderIntentOverride": ["Heightfield"]}
+  },
+  "Sunlight": {
+   "type": "QuadSpinner.Gaea.Nodes.Sunlight, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"North": {"json": "float", "sample": 174.88564, "n": 1, "gui": "North", "type": "float"}, "Year": {"json": "object", "sample": {"X": 0.35, "Y": 0.9}, "n": 0, "keys": ["X", "Y"], "gui": "Year", "type": "float2", "proof": "swarm"}, "Latitude": {"json": "int", "sample": -22, "n": 1, "gui": "Latitude", "type": "int"}}
+  },
+  "SuperColor": {
+   "type": "QuadSpinner.Gaea.Nodes.SuperColor, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Texture", "In"]],
+   "params": {"Texture": {"json": "str", "sample": "Texture", "n": 1, "gui": "Texture", "type": "enum"}, "Strength": {"json": "float", "sample": 0.049125444, "n": 1, "gui": "Strength", "type": "float"}, "Warp": {"json": "float", "sample": 0.25, "n": 0, "gui": "Warp", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 33547, "n": 2, "gui": "Seed", "type": "int"}, "Library": {"json": "str", "sample": "Color", "n": 0, "gui": "Library", "type": "enum", "proof": "swarm"}, "LibraryItem": {"json": "int", "sample": 176, "n": 2, "gui": "Library Item", "type": "int"}, "Range": {"json": "object", "sample": {"X": 0.2, "Y": 0.6}, "n": 0, "keys": ["X", "Y"], "gui": "Range", "type": "float2", "proof": "swarm"}, "Bias": {"json": "float", "sample": -0.22943427, "n": 1, "gui": "Bias", "type": "float"}, "Reverse": {"json": "bool", "sample": true, "n": 1, "gui": "Reverse", "type": "bool"}, "Process": {"json": "str", "sample": "Third", "n": 0, "gui": "Process", "type": "enum", "proof": "swarm"}, "Amount": {"json": "str", "sample": "Med", "n": 0, "gui": "Amount", "type": "enum", "proof": "swarm"}}
+  },
+  "Swirl": {
+   "type": "QuadSpinner.Gaea.Nodes.Swirl, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Size": {"json": "float", "sample": 0.25, "n": 0, "gui": "Size", "type": "float", "proof": "swarm"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}}
+  },
+  "Switch": {
+   "type": "QuadSpinner.Gaea.Nodes.Switch, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Alternate", "In"]],
+   "params": {}
+  },
+  "Synth": {
+   "type": "QuadSpinner.Gaea.Nodes.Synth, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Height", "In, Required"]],
+   "params": {"Samples": {"json": "str", "sample": "_128", "n": 1, "gui": "Samples", "type": "enum"}, "Fuzzy": {"json": "float", "sample": 0.43348035, "n": 1, "gui": "Fuzzy", "type": "float"}, "Seed": {"json": "int", "sample": 42171, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Terraces": {
+   "type": "QuadSpinner.Gaea.Nodes.Terraces, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Modulation", "In"]],
+   "params": {"NumTerraces": {"json": "int", "sample": 7, "n": 1}, "Uniformity": {"json": "float", "sample": 1.0, "n": 1, "gui": "Uniformity", "type": "float"}, "Steepness": {"json": "float", "sample": 1.0, "n": 1, "gui": "Steepness", "type": "float"}, "Intensity": {"json": "float", "sample": 0.25, "n": 0, "gui": "Intensity", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 32756, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "TextureBaker": {
+   "type": "QuadSpinner.Gaea.Nodes.TextureBaker, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"PortCount": {"json": "int", "sample": 2, "n": 1}, "GenerateNormals": {"json": "bool", "sample": false, "n": 1, "gui": "Generate Normals", "type": "bool"}}
+  },
+  "TextureBase": {
+   "type": "QuadSpinner.Gaea.Nodes.TextureBase, Gaea.Nodes",
+   "version": 2,
+   "instances": 24,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Guide", "In"]],
+   "params": {"Slope": {"json": "float", "sample": 0.8751708, "n": 11, "gui": "Slope", "type": "float"}, "Scale": {"json": "float", "sample": 0.02862804, "n": 16}, "Soil": {"json": "float", "sample": 0.09012025, "n": 13, "gui": "Soil", "type": "float"}, "Patches": {"json": "float", "sample": 0.08397103, "n": 9, "gui": "Patches", "type": "float"}, "Chaos": {"json": "float", "sample": 0.010180377, "n": 9, "gui": "Chaos", "type": "float"}, "Peaks": {"json": "float", "sample": 0.43037716, "n": 3, "gui": "Peaks", "type": "float"}, "Enhance": {"json": "str", "sample": "None", "n": 1, "gui": "Enhance", "type": "enum"}, "Reverse": {"json": "bool", "sample": true, "n": 0, "gui": "Reverse", "type": "bool", "proof": "swarm"}, "Seed": {"json": "int", "sample": 51607, "n": 24, "gui": "Seed", "type": "int"}},
+   "extra": {"GraphIndex": [1], "NodeSize": ["Small"]}
+  },
+  "Texturizer": {
+   "type": "QuadSpinner.Gaea.Nodes.Texturizer, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Style": {"json": "str", "sample": "I", "n": 1, "gui": "Style", "type": "enum"}, "Factor": {"json": "float", "sample": 0.25, "n": 0, "gui": "Factor", "type": "float", "proof": "swarm"}, "Secondary": {"json": "float", "sample": 0.25, "n": 0, "gui": "Secondary", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 26299, "n": 1, "gui": "Seed", "type": "int"}, "Flows": {"json": "float", "sample": 0.25, "n": 0, "gui": "Flows", "type": "float", "proof": "swarm"}, "Slope": {"json": "float", "sample": 0.25, "n": 0, "gui": "Slope", "type": "float", "proof": "swarm"}, "Soil": {"json": "float", "sample": 0.25, "n": 0, "gui": "Soil", "type": "float", "proof": "swarm"}}
+  },
+  "Thermal": {
+   "type": "QuadSpinner.Gaea.Nodes.Thermal, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["AreaMask", "In"], ["SedimentRemoval", "In"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Strength": {"json": "float", "sample": 0.5412296, "n": 1, "gui": "Strength", "type": "float"}, "Anisotropy": {"json": "float", "sample": 0.25, "n": 0, "gui": "Anisotropy", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 7669, "n": 1, "gui": "Seed", "type": "int"}, "Angle": {"json": "float", "sample": 0.25, "n": 0, "gui": "Angle", "type": "float", "proof": "swarm"}, "Settling": {"json": "float", "sample": 0.25, "n": 0, "gui": "Settling", "type": "float", "proof": "swarm"}, "SedimentRemoval": {"json": "float", "sample": 0.25, "n": 0, "gui": "Sediment Removal", "type": "float", "proof": "swarm"}, "FeatureScale": {"json": "int", "sample": 3, "n": 0, "gui": "Feature Scale", "type": "int", "proof": "swarm"}, "TerrainScale": {"json": "int", "sample": 3, "n": 0, "gui": "Terrain Scale", "type": "int", "proof": "swarm"}, "Verticality": {"json": "int", "sample": 3, "n": 0, "gui": "Verticality", "type": "int", "proof": "swarm"}}
+  },
+  "Thermal2": {
+   "type": "QuadSpinner.Gaea.Nodes.Thermal2, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["AreaMask", "In"], ["SedimentRemoval", "In"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Duration": {"json": "float", "sample": 0.32385826, "n": 1, "gui": "Duration", "type": "float"}, "Strength": {"json": "float", "sample": 1.0, "n": 1, "gui": "Strength", "type": "float"}, "Anisotropy": {"json": "float", "sample": 0.11676688, "n": 1, "gui": "Anisotropy", "type": "float"}, "Angle": {"json": "float", "sample": 5.343673, "n": 1, "gui": "Angle", "type": "float"}, "SedimentRemoval": {"json": "float", "sample": 0.25, "n": 0, "gui": "Sediment Removal", "type": "float", "proof": "swarm"}, "FeatureScale": {"json": "float", "sample": 95.57599, "n": 1, "gui": "Feature Scale", "type": "float"}}
+  },
+  "ThermalShaper": {
+   "type": "QuadSpinner.Gaea.Nodes.ThermalShaper, Gaea.Nodes",
+   "version": 2,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Intensity", "In"]],
+   "params": {"Influence": {"json": "float", "sample": 1.0, "n": 1, "gui": "Influence", "type": "float"}, "Shape": {"json": "float", "sample": 1.0, "n": 1, "gui": "Shape", "type": "float"}, "Scale": {"json": "float", "sample": 3.2547674, "n": 1, "gui": "Scale", "type": "float"}, "MicrodetailPreservation": {"json": "float", "sample": 1.0, "n": 1, "gui": "Microdetail Preservation", "type": "float"}}
+  },
+  "Threshold": {
+   "type": "QuadSpinner.Gaea.Nodes.Threshold, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Level": {"json": "float", "sample": 0.76567066, "n": 1, "gui": "Level", "type": "float"}}
+  },
+  "Tint": {
+   "type": "QuadSpinner.Gaea.Nodes.Tint, Gaea.Nodes",
+   "version": null,
+   "instances": 4,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Start": {"json": "object", "sample": {"R": 0.18447499, "G": 0.36130682, "B": 0.3915725}, "n": 3, "keys": ["R", "G", "B"], "gui": "Start", "type": "color"}, "End": {"json": "object", "sample": {"R": 0.030713445, "G": 0.107023105, "B": 0.10224174}, "n": 3, "keys": ["R", "G", "B"], "gui": "End", "type": "color"}, "Lightness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Lightness", "type": "float", "proof": "swarm"}, "Enhance": {"json": "str", "sample": "Equalize", "n": 0, "gui": "Enhance", "type": "enum", "proof": "swarm"}, "Reverse": {"json": "bool", "sample": true, "n": 0, "gui": "Reverse", "type": "bool", "proof": "swarm"}},
+   "extra": {"GraphIndex": [1]}
+  },
+  "Transform": {
+   "type": "QuadSpinner.Gaea.Nodes.Transform, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Base", "In"]],
+   "params": {"OffsetX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset X", "type": "float", "proof": "swarm"}, "OffsetY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset Y", "type": "float", "proof": "swarm"}, "OffsetZ": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset Z", "type": "float", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.85, "n": 3, "gui": "Scale", "type": "float"}, "BlendMode": {"json": "str", "sample": "Min", "n": 0, "gui": "Blend Mode", "type": "enum", "proof": "swarm"}, "Edges": {"json": "str", "sample": "Thin", "n": 0, "gui": "Edges", "type": "enum", "proof": "swarm"}},
+   "extra": {"NodeSize": ["Small"]}
+  },
+  "Transform3D": {
+   "type": "QuadSpinner.Gaea.Nodes.Transform3D, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"DropToFloor": {"json": "bool", "sample": true, "n": 1, "gui": "Drop to Floor", "type": "bool"}, "OffsetX": {"json": "float", "sample": 0.46394503, "n": 1, "gui": "Offset X", "type": "float"}, "OffsetY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset Y", "type": "float", "proof": "swarm"}, "OffsetZ": {"json": "float", "sample": 0.25, "n": 0, "gui": "Offset Z", "type": "float", "proof": "swarm"}, "Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Pitch": {"json": "float", "sample": 0.25, "n": 0, "gui": "Pitch", "type": "float", "proof": "swarm"}, "Yaw": {"json": "float", "sample": 0.25, "n": 0, "gui": "Yaw", "type": "float", "proof": "swarm"}, "Roll": {"json": "float", "sample": 0.25, "n": 0, "gui": "Roll", "type": "float", "proof": "swarm"}}
+  },
+  "Transpose": {
+   "type": "QuadSpinner.Gaea.Nodes.Transpose, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Reference", "In, Required"]],
+   "port_variants": [{"n": 1, "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Reference", "In, Required"], ["Mask", "In"]]}],
+   "params": {"Mode": {"json": "str", "sample": "Embed", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}, "Amount": {"json": "float", "sample": 0.25, "n": 0, "gui": "Amount", "type": "float", "proof": "swarm"}}
+  },
+  "Trees": {
+   "type": "QuadSpinner.Gaea.Nodes.Trees, Gaea.Nodes",
+   "version": 2,
+   "instances": 6,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Inhibition", "In"], ["DeadZones", "Out"], ["FreshWater", "Out"], ["Trees", "Out"]],
+   "params": {"Output": {"json": "str", "sample": "AreaMask", "n": 0, "gui": "Output", "type": "enum", "proof": "swarm"}, "TreeCount": {"json": "int", "sample": 268, "n": 6}, "TreeSize": {"json": "float", "sample": 0.01099045, "n": 5, "gui": "Tree Size", "type": "float"}, "TrimUnder": {"json": "float", "sample": 0.0, "n": 3, "gui": "Trim Under", "type": "float"}, "Shape": {"json": "str", "sample": "Big", "n": 0, "gui": "Shape", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 28182, "n": 6, "gui": "Seed", "type": "int"}, "AvoidTrees": {"json": "str", "sample": "Previous", "n": 2, "gui": "Avoid Trees", "type": "enum"}, "WaterAffinity": {"json": "str", "sample": "Avoid", "n": 1}, "Health": {"json": "float", "sample": 0.98030394, "n": 4, "gui": "Health", "type": "float"}, "Patches": {"json": "float", "sample": 0.5, "n": 6, "gui": "Patches", "type": "float"}, "Spread": {"json": "float", "sample": 0.14607242, "n": 3, "gui": "Spread", "type": "float"}, "Random": {"json": "float", "sample": 0.25, "n": 0, "gui": "Random", "type": "float", "proof": "swarm"}, "Slope": {"json": "object", "sample": {"X": 33.51487, "Y": 56.470703}, "n": 5, "keys": ["X", "Y"], "gui": "Slope", "type": "float2"}, "SlopeFalloff": {"json": "float", "sample": 33.255386, "n": 5, "gui": "Slope Falloff", "type": "float"}, "Altitude": {"json": "object", "sample": {"X": 0.3992916, "Y": 0.55877936}, "n": 4, "keys": ["X", "Y"], "gui": "Altitude", "type": "float2"}, "AltitudeFalloff": {"json": "float", "sample": 0.38278252, "n": 4, "gui": "Altitude Falloff", "type": "float"}, "Peaks": {"json": "float", "sample": 0.40048686, "n": 2, "gui": "Peaks", "type": "float"}, "Strict": {"json": "bool", "sample": true, "n": 1, "gui": "Strict", "type": "bool"}, "DeadFlow": {"json": "float", "sample": 0.79113144, "n": 3, "gui": "Dead Flow", "type": "float"}, "ConsolidateFlows": {"json": "float", "sample": 0.14598702, "n": 2, "gui": "Consolidate Flows", "type": "float"}, "Bias": {"json": "float", "sample": 0.51335204, "n": 2, "gui": "Bias", "type": "float"}, "Snowline": {"json": "float", "sample": 0.25663912, "n": 2, "gui": "Snowline", "type": "float"}, "Chaos": {"json": "float", "sample": 0.95921016, "n": 2, "gui": "Chaos", "type": "float"}, "BlurEdges": {"json": "float", "sample": 0.25, "n": 0, "gui": "Blur Edges", "type": "float", "proof": "swarm"}, "CustomInfluence": {"json": "float", "sample": 0.009036996, "n": 3, "gui": "Custom Influence", "type": "float"}, "Trim": {"json": "float", "sample": 0.36065212, "n": 5, "gui": "Trim", "type": "float"}}
+  },
+  "Unity": {
+   "type": "QuadSpinner.Gaea.Nodes.Unity, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"PortCount": {"json": "int", "sample": 1, "n": 1}, "TargetSize": {"json": "str", "sample": "x1025", "n": 1, "gui": "Target Size", "type": "enum"}}
+  },
+  "Unreal": {
+   "type": "QuadSpinner.Gaea.Nodes.Unreal, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"AutomaticSize": {"json": "bool", "sample": false, "n": 0, "gui": "Automatic Size", "type": "bool", "proof": "swarm"}, "PortCount": {"json": "int", "sample": 1, "n": 1}, "DontResizeTextures": {"json": "bool", "sample": false, "n": 1, "gui": "Dont Resize Textures", "type": "bool"}, "Format": {"json": "str", "sample": "R16", "n": 1, "gui": "Format", "type": "enum"}}
+  },
+  "Uplift": {
+   "type": "QuadSpinner.Gaea.Nodes.Uplift, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Passes": {"json": "int", "sample": 3, "n": 2, "gui": "Passes", "type": "int"}, "Scale": {"json": "float", "sample": 0.98995626, "n": 2, "gui": "Scale", "type": "float"}, "Height": {"json": "float", "sample": 0.040858157, "n": 2, "gui": "Height", "type": "float"}, "Octaves": {"json": "int", "sample": 9, "n": 2, "gui": "Octaves", "type": "int"}, "Direction": {"json": "int", "sample": 24, "n": 1, "gui": "Direction", "type": "int"}, "Seed": {"json": "int", "sample": 7644, "n": 3, "gui": "Seed", "type": "int"}}
+  },
+  "Var": {
+   "type": "QuadSpinner.Gaea.Nodes.Var, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"VariableName": {"json": "str", "sample": "v_float", "n": 1, "gui": "Variable Name", "type": "str"}, "Expression": {"json": "str", "sample": "x*2", "n": 1, "gui": "Expression", "type": "str"}, "DefaultValue": {"json": "str", "sample": "0.5", "n": 1, "gui": "Default Value", "type": "str"}}
+  },
+  "VariableBlur": {
+   "type": "QuadSpinner.Gaea.Nodes.VariableBlur, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Input2", "In"]],
+   "params": {"Radius": {"json": "float", "sample": 0.4857934, "n": 1, "gui": "Radius", "type": "float"}}
+  },
+  "Volcano": {
+   "type": "QuadSpinner.Gaea.Nodes.Volcano, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale", "type": "float", "proof": "swarm"}, "Height": {"json": "float", "sample": 0.25, "n": 0, "gui": "Height", "type": "float", "proof": "swarm"}, "Mouth": {"json": "float", "sample": 0.4857934, "n": 1, "gui": "Mouth", "type": "float"}, "Bulk": {"json": "float", "sample": 0.25, "n": 0, "gui": "Bulk", "type": "float", "proof": "swarm"}, "Surface": {"json": "str", "sample": "Smooth", "n": 1, "gui": "Surface", "type": "enum"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 39669, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Voronoi": {
+   "type": "QuadSpinner.Gaea.Nodes.Voronoi, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Scale": {"json": "float", "sample": 0.27045968, "n": 1, "gui": "Scale", "type": "float"}, "Jitter": {"json": "float", "sample": 0.25, "n": 0, "gui": "Jitter", "type": "float", "proof": "swarm"}, "Function": {"json": "str", "sample": "Manhattan", "n": 1, "gui": "Function", "type": "enum"}, "Form": {"json": "str", "sample": "N", "n": 0, "gui": "Form", "type": "enum", "proof": "swarm"}, "Clamp": {"json": "float", "sample": 0.25, "n": 0, "gui": "Clamp", "type": "float", "proof": "swarm"}, "Seed": {"json": "int", "sample": 20540, "n": 1, "gui": "Seed", "type": "int"}, "Frequency": {"json": "float", "sample": 0.25, "n": 0, "gui": "Frequency", "type": "float", "proof": "swarm"}, "Amplitude": {"json": "float", "sample": 0.25, "n": 0, "gui": "Amplitude", "type": "float", "proof": "swarm"}, "ScaleX": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale X", "type": "float", "proof": "swarm"}, "ScaleY": {"json": "float", "sample": 0.25, "n": 0, "gui": "Scale Y", "type": "float", "proof": "swarm"}, "X": {"json": "float", "sample": 0.25, "n": 0, "gui": "X", "type": "float", "proof": "swarm"}, "Y": {"json": "float", "sample": 0.25, "n": 0, "gui": "Y", "type": "float", "proof": "swarm"}}
+  },
+  "Warp": {
+   "type": "QuadSpinner.Gaea.Nodes.Warp, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Modulator", "In"]],
+   "params": {"Size": {"json": "float", "sample": 0.25, "n": 0, "gui": "Size", "type": "float", "proof": "swarm"}, "Strength": {"json": "float", "sample": 0.25, "n": 0, "gui": "Strength", "type": "float", "proof": "swarm"}, "ZScale": {"json": "float", "sample": 0.25, "n": 0, "gui": "Z Scale", "type": "float", "proof": "swarm"}, "Complexity": {"json": "int", "sample": 3, "n": 0, "gui": "Complexity", "type": "int", "proof": "swarm"}, "Roughness": {"json": "float", "sample": 0.25, "n": 0, "gui": "Roughness", "type": "float", "proof": "swarm"}, "Normalized": {"json": "bool", "sample": true, "n": 0, "gui": "Normalized", "type": "bool", "proof": "swarm"}, "EdgeBehaviour": {"json": "str", "sample": "Edge", "n": 0, "gui": "Edge Behaviour", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 34483, "n": 2, "gui": "Seed", "type": "int"}, "Iterations": {"json": "int", "sample": 3, "n": 0, "gui": "Iterations", "type": "int", "proof": "swarm"}, "Mode": {"json": "str", "sample": "VectorFieldIntegral", "n": 0, "gui": "Mode", "type": "enum", "proof": "swarm"}}
+  },
+  "WaterColor": {
+   "type": "QuadSpinner.Gaea.Nodes.WaterColor, Gaea.Nodes",
+   "version": null,
+   "instances": 3,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Guide", "In, Required"], ["Color", "Out"], ["Mɑsk", "Out"], ["Stillwater", "Out"], ["Rivers", "Out"]],
+   "params": {"Source": {"json": "str", "sample": "Port", "n": 3, "gui": "Source", "type": "enum"}, "Palette": {"json": "str", "sample": "Murky", "n": 3, "gui": "Palette", "type": "enum"}, "Shallow": {"json": "object", "sample": {"R": 0.1095, "G": 0.227, "B": 0.1714}, "n": 3, "keys": ["R", "G", "B"], "gui": "Shallow", "type": "color"}, "Deep": {"json": "object", "sample": {"R": 0.0176, "G": 0.0307, "B": 0.0242}, "n": 3, "keys": ["R", "G", "B"], "gui": "Deep", "type": "color"}, "Waves": {"json": "bool", "sample": true, "n": 1, "gui": "Waves", "type": "bool"}, "Refraction": {"json": "bool", "sample": true, "n": 1, "gui": "Refraction", "type": "bool"}, "ColorBias": {"json": "float", "sample": 0.9657928, "n": 2, "gui": "Color Bias", "type": "float"}, "MaskBias": {"json": "float", "sample": -1.0, "n": 3, "gui": "Mask Bias", "type": "float"}, "Stillwater": {"json": "float", "sample": -0.74406993, "n": 2, "gui": "Stillwater", "type": "float"}, "Rivers": {"json": "float", "sample": -0.048938826, "n": 2, "gui": "Rivers", "type": "float"}}
+  },
+  "WaveShine": {
+   "type": "QuadSpinner.Gaea.Nodes.WaveShine, Gaea.Nodes",
+   "version": null,
+   "instances": 2,
+   "ports": [["In", "PrimaryIn"], ["Out", "PrimaryOut"]],
+   "params": {"Frame": {"json": "int", "sample": 3, "n": 0, "gui": "Frame", "type": "int", "proof": "swarm"}, "Octaves": {"json": "int", "sample": 5, "n": 1, "gui": "Octaves", "type": "int"}, "Seed": {"json": "int", "sample": 3093, "n": 2, "gui": "Seed", "type": "int"}, "Size": {"json": "float", "sample": 0.014279858, "n": 1, "gui": "Size", "type": "float"}, "Amplitude": {"json": "float", "sample": 0.25, "n": 0, "gui": "Amplitude", "type": "float", "proof": "swarm"}, "Direction": {"json": "float", "sample": 67.8628, "n": 1, "gui": "Direction", "type": "float"}, "WindPatchIntensity": {"json": "float", "sample": 0.6455999, "n": 1}, "WindPatchSize": {"json": "float", "sample": 10.0, "n": 1}, "Contrast": {"json": "float", "sample": 5.2510247, "n": 1, "gui": "Contrast", "type": "float"}, "Brightness": {"json": "float", "sample": 4.8062997, "n": 1, "gui": "Brightness", "type": "float"}, "SunAzimuth": {"json": "float", "sample": 118.77836, "n": 1, "gui": "Sun Azimuth", "type": "float"}, "SunElevation": {"json": "float", "sample": 0.25, "n": 0, "gui": "Sun Elevation", "type": "float", "proof": "swarm"}},
+   "extra": {"RenderIntentOverride": ["Mask"]}
+  },
+  "Weathering": {
+   "type": "QuadSpinner.Gaea.Nodes.Weathering, Gaea.Nodes",
+   "version": null,
+   "instances": 28,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Height", "In"]],
+   "params": {"Scale": {"json": "float", "sample": 0.016329598, "n": 25, "gui": "Scale", "type": "float"}, "Creep": {"json": "float", "sample": 0.26639792, "n": 25, "gui": "Creep", "type": "float"}, "Amount": {"json": "float", "sample": 0.2602487, "n": 16, "gui": "Amount", "type": "float"}, "WashedOut": {"json": "bool", "sample": true, "n": 20, "gui": "Washed Out", "type": "bool"}, "Inverse": {"json": "bool", "sample": true, "n": 3, "gui": "Inverse", "type": "bool"}, "Dirt": {"json": "float", "sample": 0.8751708, "n": 13, "gui": "Dirt", "type": "float"}, "Darker": {"json": "bool", "sample": true, "n": 12, "gui": "Darker", "type": "bool"}},
+   "extra": {"GraphIndex": [1], "RenderIntentOverride": ["Color"]}
+  },
+  "Whorl": {
+   "type": "QuadSpinner.Gaea.Nodes.Whorl, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"]],
+   "params": {"Type": {"json": "str", "sample": "Spin", "n": 1, "gui": "Type", "type": "enum"}, "Whorls": {"json": "int", "sample": 3, "n": 0, "gui": "Whorls", "type": "int", "proof": "swarm"}, "Power": {"json": "float", "sample": 1.4573803, "n": 1, "gui": "Power", "type": "float"}, "Seed": {"json": "int", "sample": 22549, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Wizard": {
+   "type": "QuadSpinner.Gaea.Nodes.Wizard, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Strength": {"json": "str", "sample": "Med", "n": 1, "gui": "Strength", "type": "enum"}, "Density": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Density", "type": "enum", "proof": "swarm"}, "ChannelDepth": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Channel Depth", "type": "enum", "proof": "swarm"}, "ChannelWidth": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Channel Width", "type": "enum", "proof": "swarm"}, "Deposits": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Deposits", "type": "enum", "proof": "swarm"}, "Removal": {"json": "str", "sample": "Med", "n": 0, "gui": "Removal", "type": "enum", "proof": "swarm"}, "Bulk": {"json": "str", "sample": "Med", "n": 0, "gui": "Bulk", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 57438, "n": 1, "gui": "Seed", "type": "int"}}
+  },
+  "Wizard2": {
+   "type": "QuadSpinner.Gaea.Nodes.Wizard2, Gaea.Nodes",
+   "version": null,
+   "instances": 1,
+   "ports": [["In", "PrimaryIn, Required"], ["Out", "PrimaryOut"], ["Flow", "Out"], ["Wear", "Out"], ["Deposits", "Out"]],
+   "params": {"Power": {"json": "str", "sample": "Med", "n": 1, "gui": "Power", "type": "enum"}, "Depth": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Depth", "type": "enum", "proof": "swarm"}, "Scale": {"json": "str", "sample": "Med", "n": 0, "gui": "Scale", "type": "enum", "proof": "swarm"}, "Deposits": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Deposits", "type": "enum", "proof": "swarm"}, "Flow": {"json": "str", "sample": "Med", "n": 0, "gui": "Flow", "type": "enum", "proof": "swarm"}, "Shape": {"json": "str", "sample": "Ultra", "n": 0, "gui": "Shape", "type": "enum", "proof": "swarm"}, "Detail": {"json": "str", "sample": "Med", "n": 0, "gui": "Detail", "type": "enum", "proof": "swarm"}, "Seed": {"json": "int", "sample": 10548, "n": 1, "gui": "Seed", "type": "int"}}
+  }
+ },
+ "modifiers": {
+  "Autolevel": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Autolevel, Gaea.Nodes",
+   "instances": 10,
+   "has_ui": false,
+   "params": {}
+  },
+  "Blur": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Blur, Gaea.Nodes",
+   "instances": 4,
+   "has_ui": true,
+   "params": {"Factor": {"json": "float", "sample": 0.8159682, "n": 4}}
+  },
+  "Clamp": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Clamp, Gaea.Nodes",
+   "instances": 2,
+   "has_ui": true,
+   "params": {"Value": {"json": "object", "sample": {"Y": 0.79740614}, "n": 2, "keys": ["Y"]}}
+  },
+  "Clip": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Clip, Gaea.Nodes",
+   "instances": 3,
+   "has_ui": true,
+   "params": {"Value": {"json": "object", "sample": {"X": 0.124254785, "Y": 1.0}, "n": 3, "keys": ["X", "Y"]}}
+  },
+  "Drop": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Drop, Gaea.Nodes",
+   "instances": 4,
+   "has_ui": false,
+   "params": {}
+  },
+  "Equalize": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Equalize, Gaea.Nodes",
+   "instances": 5,
+   "has_ui": false,
+   "params": {}
+  },
+  "Height": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Height, Gaea.Nodes",
+   "instances": 34,
+   "has_ui": true,
+   "params": {"Range": {"json": "object", "sample": {"X": 0.24423364, "Y": 0.44423342}, "n": 33, "keys": ["X", "Y"]}, "Falloff": {"json": "float", "sample": 0.62412924, "n": 24}, "Distort": {"json": "float", "sample": 0.4474567, "n": 22}}
+  },
+  "Influence": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Influence, Gaea.Nodes",
+   "instances": 3,
+   "has_ui": true,
+   "params": {"Factor": {"json": "float", "sample": 0.39369667, "n": 3}}
+  },
+  "Invert": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Invert, Gaea.Nodes",
+   "instances": 7,
+   "has_ui": false,
+   "params": {}
+  },
+  "Max": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Max, Gaea.Nodes",
+   "instances": 3,
+   "has_ui": false,
+   "params": {}
+  },
+  "Min": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Min, Gaea.Nodes",
+   "instances": 25,
+   "has_ui": false,
+   "params": {}
+  },
+  "Multiplier": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Multiplier, Gaea.Nodes",
+   "instances": 12,
+   "has_ui": true,
+   "params": {"Value": {"json": "object", "sample": {"X": 0.28616253, "Y": 1.185521}, "n": 12, "keys": ["X", "Y"]}}
+  },
+  "Shaper": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Shaper, Gaea.Nodes",
+   "instances": 20,
+   "has_ui": true,
+   "params": {"Shape": {"json": "float", "sample": -0.1654629, "n": 20}}
+  },
+  "Slope": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Slope, Gaea.Nodes",
+   "instances": 2,
+   "has_ui": true,
+   "params": {"Range": {"json": "object", "sample": {"Y": 41.138393}, "n": 2, "keys": ["Y"]}, "Falloff": {"json": "float", "sample": 21.653517, "n": 2}}
+  },
+  "Strong": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Strong, Gaea.Nodes",
+   "instances": 2,
+   "has_ui": false,
+   "params": {}
+  },
+  "Threshold": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Threshold, Gaea.Nodes",
+   "instances": 4,
+   "has_ui": true,
+   "params": {"Level": {"json": "float", "sample": 0.5571241, "n": 2}}
+  },
+  "Warp": {
+   "type": "QuadSpinner.Gaea.Nodes.Modifiers.Warp, Gaea.Nodes",
+   "instances": 10,
+   "has_ui": true,
+   "params": {"Size": {"json": "float", "sample": 0.05686146, "n": 2}, "Strength": {"json": "float", "sample": 0.3344012, "n": 6}}
+  }
+ },
+ "gui_without_key": {
+  "Accumulator": {
+   "Restrict to Group": "RestricttoGroup",
+   "Warning": "Warning"
+  },
+  "Anastomosis": {
+   "Quality": "Quality"
+  },
+  "Aperture": {
+   "Information": "Information",
+   "Vertices Count": "VerticesCount",
+   "Corner Angle": "CornerAngle",
+   "Direction": "Direction"
+  },
+  "BlobRemover": {
+   "Connectivity": "Connectivity",
+   "Quantization": "Quantization"
+  },
+  "Bomber": {
+   "Proportional": "Proportional",
+   "Height": "Height",
+   "Jitter": "Jitter",
+   "Quality": "Quality"
+  },
+  "CLUTer": {
+   "Gradient Data": "GradientData",
+   "Autolevel Input": "AutolevelInput",
+   "Hue": "Hue",
+   "Saturation": "Saturation",
+   "Lightness": "Lightness"
+  },
+  "Cartography": {
+   "Grid Count": "GridCount",
+   "Grid Thickness": "GridThickness"
+  },
+  "Clip": {
+   "Max": "Max"
+  },
+  "ColorErosion": {
+   "Version": "Version",
+   "Q 0": "Q0",
+   "Q 1": "Q1"
+  },
+  "ColorThreshold": {
+   "Start": "Start"
+  },
+  "Combine": {
+   "Output": "Output"
+  },
+  "Compare": {
+   "A/B": "A/B",
+   "Colorized": "Colorized"
+  },
+  "Constant": {
+   "Color": "Color"
+  },
+  "Crater": {
+   "Rim": "Rim",
+   "Shape": "Shape"
+  },
+  "DataExtractor": {
+   "Data": "Data",
+   "Layer": "Layer",
+   "Level": "Level"
+  },
+  "Debris": {
+   "Export Point Cloud": "ExportPointCloud",
+   "Information": "Information"
+  },
+  "Dilate": {
+   "Shape": "Shape"
+  },
+  "DirectionalWarp": {
+   "Edge Behaviour": "EdgeBehaviour"
+  },
+  "Distance": {
+   "Threshold": "Threshold",
+   "Multiply by Input": "MultiplybyInput"
+  },
+  "Draw": {
+   "Height": "Height"
+  },
+  "Dusting": {
+   "Include Existing Snow": "IncludeExistingSnow"
+  },
+  "EasyErosion": {
+   "Direction": "Direction"
+  },
+  "Edge": {
+   "Pixels": "Pixels",
+   "Softness": "Softness"
+  },
+  "Erosion": {
+   "Base Level": "BaseLevel",
+   "Real Scale": "RealScale",
+   "Bias Type": "BiasType",
+   "Bias": "Bias",
+   "Reverse": "Reverse",
+   "Deterministic": "Deterministic",
+   "Information": "Information"
+  },
+  "Erosion2": {
+   "Suspended Load": "SuspendedLoad",
+   "Discharge Angle": "DischargeAngle",
+   "Bed Load": "BedLoad",
+   "Coarse Sediments": "CoarseSediments",
+   "ExtraDepositionBoost": "ExtraDepositionBoost",
+   "Slope": "Slope",
+   "Reverse": "Reverse"
+  },
+  "Export": {
+   "If File Exists": "IfFileExists",
+   "Information": "Information",
+   "Information Houdini": "InformationHoudini"
+  },
+  "File": {
+   "Enforce Linear Gamma": "EnforceLinearGamma",
+   "Allow Unclamped": "AllowUnclamped",
+   "Information Houdini": "InformationHoudini",
+   "Never Cache": "NeverCache"
+  },
+  "Filter": {
+   "Gain": "Gain",
+   "Q": "Q"
+  },
+  "FlowMapClassic": {
+   "Quality": "Quality"
+  },
+  "FractalTerraces": {
+   "Shapes separation": "Shapesseparation",
+   "Macro octaves": "Macrooctaves",
+   "Micro shape": "Microshape",
+   "Tilt Amount": "TiltAmount",
+   "Direction": "Direction",
+   "Warp Amount": "WarpAmount",
+   "Warp Size": "WarpSize",
+   "Warp Style": "WarpStyle"
+  },
+  "Gabor": {
+   "Azimuth": "Azimuth"
+  },
+  "Gamma": {
+   "Gamma": "Gamma"
+  },
+  "Glacier": {
+   "Height": "Height",
+   "Smooth": "Smooth",
+   "Breakage Count": "BreakageCount",
+   "Substructure Density": "SubstructureDensity",
+   "Substructure Depth": "SubstructureDepth"
+  },
+  "Halftone": {
+   "Depth": "Depth"
+  },
+  "Lake": {
+   "X": "X",
+   "Y": "Y",
+   "Accuracy": "Accuracy"
+  },
+  "Layers": {
+   "Blend Layer 1": "BlendLayer1",
+   "Blend Layer 2": "BlendLayer2",
+   "Blend Layer 3": "BlendLayer3",
+   "Blend Layer 4": "BlendLayer4",
+   "Blend Layer 5": "BlendLayer5",
+   "Blend Layer 6": "BlendLayer6",
+   "Blend Layer 7": "BlendLayer7"
+  },
+  "LightX": {
+   "North": "North",
+   "Latitude": "Latitude",
+   "Day of Year": "DayofYear",
+   "Solar Hour": "SolarHour",
+   "Sun Color": "SunColor",
+   "Ambient Color": "AmbientColor"
+  },
+  "LinearGradient": {
+   "Edge Behavior": "EdgeBehavior"
+  },
+  "LoopBegin": {
+   "Information 1": "Information1"
+  },
+  "LoopEnd": {
+   "Design Time": "DesignTime",
+   "Build Time": "BuildTime",
+   "Information": "Information",
+   "Mutate Seeds": "MutateSeeds"
+  },
+  "MathX": {
+   "Expression": "Expression"
+  },
+  "Median": {
+   "Horizontal": "Horizontal",
+   "Vertical": "Vertical"
+  },
+  "Mesher": {
+   "Topology Warning": "TopologyWarning",
+   "Artifact Reduction": "ArtifactReduction",
+   "UV Origin": "UVOrigin",
+   "Create Walls": "CreateWalls",
+   "LOD Info": "LODInfo",
+   "Information": "Information"
+  },
+  "Meshify": {
+   "Vertices": "Vertices"
+  },
+  "Mixer": {
+   "Blend Layers": "BlendLayers",
+   "Show Simplified": "ShowSimplified"
+  },
+  "MultiFractal": {
+   "Auto Octaves": "AutoOctaves",
+   "Scale": "Scale",
+   "Relative Feature Scale": "RelativeFeatureScale",
+   "Roughness": "Roughness",
+   "Type": "Type",
+   "Contrast": "Contrast",
+   "Relative Size": "RelativeSize",
+   "Strength": "Strength",
+   "Complexity": "Complexity",
+   "Attenuation": "Attenuation",
+   "Iterations": "Iterations",
+   "Relative Anisotropy": "RelativeAnisotropy"
+  },
+  "Noise": {
+   "Density": "Density",
+   "Relative Density": "RelativeDensity"
+  },
+  "Normals": {
+   "Detail Size": "DetailSize",
+   "Handedness": "Handedness",
+   "Information 1": "Information1"
+  },
+  "Pattern": {
+   "Dot Size": "DotSize"
+  },
+  "Perlin": {
+   "Height": "Height"
+  },
+  "Pockmarks": {
+   "Depth": "Depth"
+  },
+  "PointCloud": {
+   "Ignore Zero Values": "IgnoreZeroValues"
+  },
+  "RGBSplit": {
+   "Method": "Method"
+  },
+  "Repeat": {
+   "Compensate Height": "CompensateHeight",
+   "Height": "Height"
+  },
+  "Roughen": {
+   "Quality": "Quality"
+  },
+  "Route": {
+   "Choice": "Choice"
+  },
+  "Scree": {
+   "Height": "Height"
+  },
+  "Sea": {
+   "Sea": "Sea"
+  },
+  "Seamless": {
+   "Shift X": "ShiftX",
+   "Shift Y": "ShiftY"
+  },
+  "Sediments": {
+   "Angle": "Angle",
+   "Style": "Style",
+   "Grainy Deposits": "GrainyDeposits"
+  },
+  "Shade": {
+   "High Quality": "HighQuality"
+  },
+  "Shape": {
+   "Sides": "Sides",
+   "Uniform": "Uniform",
+   "Scale X": "ScaleX",
+   "Scale Y": "ScaleY"
+  },
+  "Shaper": {
+   "Local Effect": "LocalEffect",
+   "Local Area": "LocalArea",
+   "Detail Size": "DetailSize"
+  },
+  "Shrubs": {
+   "Count in Thousands": "CountinThousands",
+   "Is Relative": "IsRelative",
+   "Seek Water": "SeekWater",
+   "Avoid Trees": "AvoidTrees",
+   "Slope": "Slope",
+   "Slope Falloff": "SlopeFalloff",
+   "Altitude": "Altitude",
+   "Altitude Falloff": "AltitudeFalloff",
+   "Consolidate Flows": "ConsolidateFlows",
+   "Bias": "Bias",
+   "Blur Edges": "BlurEdges",
+   "Custom Influence": "CustomInfluence",
+   "Trim": "Trim"
+  },
+  "Snow": {
+   "Settle Duration": "SettleDuration",
+   "Terrain Scale": "TerrainScale"
+  },
+  "Snowfield": {
+   "Taper Amount": "TaperAmount",
+   "Slip-off angle": "Slip-offangle"
+  },
+  "SoftClip": {
+   "Softness": "Softness",
+   "Clipping": "Clipping"
+  },
+  "Splat": {
+   "G": "G",
+   "B": "B",
+   "A": "A",
+   "Clamp Product": "ClampProduct"
+  },
+  "Switch": {
+   "Switch Route": "SwitchRoute",
+   "Discard Alt in Final Build": "DiscardAltinFinalBuild"
+  },
+  "Synth": {
+   "Data": "Data",
+   "Offset": "Offset"
+  },
+  "Terraces": {
+   "Terraces": "Terraces"
+  },
+  "TextureBaker": {
+   "Information": "Information",
+   "LOD Info": "LODInfo"
+  },
+  "TextureBase": {
+   "Flows": "Flows",
+   "Accentuate": "Accentuate"
+  },
+  "Thermal": {
+   "Duration": "Duration",
+   "Real Scale": "RealScale"
+  },
+  "Tint": {
+   "Hue": "Hue",
+   "Saturation": "Saturation"
+  },
+  "Transform": {
+   "Uniform": "Uniform",
+   "Scale X": "ScaleX",
+   "Scale Y": "ScaleY",
+   "Angle": "Angle",
+   "Quality": "Quality"
+  },
+  "Transform3D": {
+   "Antialiasing": "Antialiasing"
+  },
+  "Transpose": {
+   "Extend": "Extend",
+   "Flatten": "Flatten",
+   "Threshold": "Threshold",
+   "Boundary": "Boundary"
+  },
+  "Trees": {
+   "Count in Thousands": "CountinThousands",
+   "Is Relative": "IsRelative",
+   "LOD Info": "LODInfo",
+   "Seek Water": "SeekWater",
+   "Visualize Data": "VisualizeData"
+  },
+  "Unreal": {
+   "Target Size": "TargetSize",
+   "LOD Info": "LODInfo",
+   "Unreal Friendly Naming": "UnrealFriendlyNaming",
+   "Map 1": "Map1",
+   "Map 2": "Map2",
+   "Map 3": "Map3",
+   "Map 4": "Map4",
+   "Map 5": "Map5",
+   "Map 6": "Map6",
+   "Map 7": "Map7",
+   "Map 8": "Map8",
+   "Map 9": "Map9",
+   "Map 10": "Map10",
+   "Information 2": "Information2",
+   "Information 1": "Information1"
+  },
+  "Uplift": {
+   "Jitter": "Jitter"
+  },
+  "Var": {
+   "Edit Mode": "EditMode"
+  },
+  "Voronoi": {
+   "Gain": "Gain",
+   "Type": "Type",
+   "Octaves": "Octaves"
+  },
+  "Warp": {
+   "Warp Source": "WarpSource",
+   "Perturbation": "Perturbation",
+   "Modulation": "Modulation",
+   "Modulation Direction": "ModulationDirection"
+  },
+  "WaterColor": {
+   "Restrict to Group": "RestricttoGroup",
+   "Reverse": "Reverse",
+   "Hue": "Hue",
+   "Saturation": "Saturation",
+   "Lightness": "Lightness"
+  },
+  "WaveShine": {
+   "Animation Speed": "AnimationSpeed",
+   "Speed": "Speed",
+   "Intensity": "Intensity"
+  },
+  "Weathering": {
+   "Hue": "Hue",
+   "Saturation": "Saturation",
+   "Lightness": "Lightness"
+  },
+  "Wizard": {
+   "Material": "Material"
+  }
+ }
+}

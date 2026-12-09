@@ -1,0 +1,67 @@
+{
+ "alpine_peaks": [
+  "alpine",
+  "peak",
+  "summit",
+  "jagged",
+  "high mountain"
+ ],
+ "eroded_range": [
+  "mountain range",
+  "ridge line",
+  "weathered",
+  "old mountains"
+ ],
+ "desert_dunes": [
+  "desert",
+  "dunes",
+  "sand",
+  "sahara"
+ ],
+ "canyon_river": [
+  "canyon",
+  "gorge",
+  "ravine",
+  "river valley"
+ ],
+ "volcano": [
+  "volcano",
+  "caldera",
+  "cone",
+  "crater lake"
+ ],
+ "island": [
+  "island",
+  "tropical",
+  "coast",
+  "atoll"
+ ],
+ "mesa_plateau": [
+  "mesa",
+  "plateau",
+  "butte",
+  "tableland",
+  "layered rock"
+ ],
+ "glacier_valley": [
+  "glacier",
+  "ice",
+  "arctic",
+  "frozen",
+  "fjord"
+ ],
+ "rolling_hills": [
+  "hills",
+  "rolling",
+  "gentle",
+  "meadow",
+  "lush"
+ ],
+ "crater_field": [
+  "craters",
+  "moon",
+  "lunar",
+  "impact",
+  "alien"
+ ]
+}

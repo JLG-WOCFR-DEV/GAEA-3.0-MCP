@@ -1,0 +1,144 @@
+{
+ "name": "rolling_hills",
+ "title": "Rolling hills",
+ "about": "soft green hills, gentle erosion",
+ "words": [
+  "hills",
+  "rolling",
+  "gentle",
+  "meadow",
+  "pasture",
+  "lush",
+  "green"
+ ],
+ "based_on": "Hill Outcrops, capture missing_3 (Hillify)",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 46643,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "height": {
+   "type": "float",
+   "default": 0.6,
+   "min": 0.2,
+   "max": 1.5,
+   "targets": [
+    "m.Height"
+   ],
+   "about": "Mountain Height"
+  },
+  "scale": {
+   "type": "float",
+   "default": 1.3,
+   "min": 0.5,
+   "max": 2.0,
+   "targets": [
+    "m.Scale"
+   ],
+   "about": "Mountain Scale: wider, softer forms"
+  },
+  "coverage": {
+   "type": "float",
+   "default": 0.27,
+   "min": 0.0,
+   "max": 1.0,
+   "targets": [
+    "h.Coverage"
+   ],
+   "about": "Hillify Coverage"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 5.0,
+   "min": 1.0,
+   "max": 40.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "Mountain",
+    "params": {
+     "Style": "Old",
+     "ReduceDetails": true
+    }
+   },
+   {
+    "id": "h",
+    "type": "Hillify"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2"
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "Library": "Green",
+     "LibraryItem": 18
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "h"
+   },
+   {
+    "from": "h",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "a",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

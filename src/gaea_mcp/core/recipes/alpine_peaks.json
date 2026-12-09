@@ -1,0 +1,200 @@
+{
+ "name": "alpine_peaks",
+ "title": "Alpine peaks",
+ "about": "sharp high mountain with eroded flanks, optional snow",
+ "words": [
+  "alpine",
+  "peak",
+  "summit",
+  "jagged",
+  "snowy mountain",
+  "high mountain"
+ ],
+ "based_on": "High Mountain Peak",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 4711,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "height": {
+   "type": "float",
+   "default": 2.5,
+   "min": 1.0,
+   "max": 3.0,
+   "targets": [
+    "m.Height"
+   ],
+   "about": "Mountain Height: taller, steeper"
+  },
+  "scale": {
+   "type": "float",
+   "default": 0.85,
+   "min": 0.4,
+   "max": 1.5,
+   "targets": [
+    "m.Scale"
+   ],
+   "about": "Mountain Scale: footprint of the massif"
+  },
+  "style": {
+   "type": "choice",
+   "default": "Alpine",
+   "choices": [
+    "Basic",
+    "Eroded",
+    "Old",
+    "Alpine",
+    "Strata"
+   ],
+   "targets": [
+    "m.Style"
+   ],
+   "about": "Mountain Style"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 20.0,
+   "min": 2.0,
+   "max": 75.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration: older, more carved"
+  },
+  "snow": {
+   "type": "bool",
+   "default": true,
+   "targets": [],
+   "about": "adds a Snow node and white on the colour map"
+  },
+  "snow_amount": {
+   "type": "float",
+   "default": 0.14,
+   "min": 0.05,
+   "max": 1.0,
+   "targets": [
+    "sn.Intensity"
+   ],
+   "about": "Snow Intensity (with snow): how much settles"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "Mountain",
+    "params": {
+     "Bulk": "High"
+    }
+   },
+   {
+    "id": "e",
+    "type": "Erosion2",
+    "params": {
+     "Downcutting": 0.15
+    }
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "sn",
+    "type": "Snow",
+    "when": "snow",
+    "params": {
+     "Duration": 0.04,
+     "SettleThaw": 0.9,
+     "SnowLine": 0.084,
+     "SlipOffAngle": 14.9,
+     "AdheredSnowMass": 4.86,
+     "ModelScale": 1.95
+    }
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 176,
+     "Enhance": "Equalize"
+    }
+   },
+   {
+    "id": "w",
+    "type": "Combine",
+    "when": "snow",
+    "params": {
+     "Ratio": 1.0
+    },
+    "name": "SnowColor"
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "sn"
+   },
+   {
+    "from": "sn",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   },
+   {
+    "from": "c",
+    "to": "w"
+   },
+   {
+    "from": "sn",
+    "from_port": "Snow",
+    "to": "w",
+    "to_port": "Input2"
+   },
+   {
+    "from": "sn",
+    "from_port": "Snow",
+    "to": "w",
+    "to_port": "Mask"
+   }
+  ],
+  "exports": [
+   {
+    "node": "sn",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "w",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

@@ -1,0 +1,342 @@
+# gaea-mcp
+
+An MCP server that lets Claude create, edit and build **QuadSpinner Gaea 2** terrains for you.
+
+Claude plans a terrain as a small graph, the server writes a `.terrain` file Gaea accepts, builds it
+headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at the result and iterate.
+
+**What it can do**
+
+- Create terrains from a text description (10 presets with knobs), from a graph spec, or from a height
+  map, DEM, sketch or aerial picture.
+- Read, explain, edit and validate `.terrain` files: nodes, wires, parameters, modifiers, groups,
+  notes, portals, variables, bindings, export marks, build settings, regions.
+- Build with Swarm as background jobs (single builds, variations, parameter sweeps, regions) and show
+  512 px previews and height statistics.
+- Prepare images and convert build outputs (RAW16 for Unreal, packages for Unity, Blender, Houdini).
+- Keep everything versioned in a sandbox; nothing is overwritten.
+
+13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
+uses your own Gaea install at runtime.
+
+**Version 1.0.0** ([changelog](CHANGELOG.md)) · MIT
+
+Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
+
+## Requirements
+
+- Windows 10 or 11
+- A licensed **Gaea 2** install (tested with 2.3.0.1)
+- **Claude Desktop** and/or **Claude Code**
+- Internet on the first start (uv downloads Python and the dependencies once)
+
+Not affiliated with or endorsed by QuadSpinner.
+
+## Install
+
+### 1. Install uv
+
+uv is the small tool that runs the server. Open **PowerShell** and run:
+
+```powershell
+winget install astral-sh.uv
+```
+
+If `winget` is not available, use this instead:
+
+```powershell
+powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Close PowerShell, open it again, and check that it works:
+
+```powershell
+uv --version
+```
+
+It should print a version number.
+
+### 2. Get the MCP
+
+Pick one:
+
+- **Download:** on the GitHub page click **Code → Download ZIP**, then extract the ZIP anywhere,
+  for example `D:\Tools\gaea-mcp`.
+- **Or clone:**
+  ```powershell
+  git clone https://github.com/ThilothamanViswesvaran/gaea-mcp D:\Tools\gaea-mcp
+  ```
+
+Any drive works, and spaces in the path are fine. Remember the folder: you need it in step 4.
+
+### 3. Open the Claude Desktop config
+
+In Claude Desktop: **Settings → Developer → Edit Config**. This opens `claude_desktop_config.json`.
+
+If you need to find the file by hand, it is in one of these folders:
+
+- `%APPDATA%\Claude`
+- Microsoft Store app: `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`
+
+### 4. Paste the gaea-mcp entry
+
+Put this in the file (also in [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json)):
+
+```json
+{
+  "mcpServers": {
+    "gaea-mcp": {
+      "command": "uv",
+      "args": ["--directory", "D:\\Tools\\gaea-mcp", "run", "gaea-mcp"],
+      "env": {
+        "GAEA_PATH": "C:\\Program Files\\QuadSpinner\\Gaea 2",
+        "GAEA_MCP_HOME": "D:\\GaeaMCP"
+      }
+    }
+  }
+}
+```
+
+If the file already has an `"mcpServers"` block, add only the `"gaea-mcp": { … }` part inside it.
+
+| Line | Meaning |
+|---|---|
+| `"command": "uv"` | The program that starts the server. |
+| `"D:\\Tools\\gaea-mcp"` | **Change this** to the folder from step 2. |
+| `GAEA_PATH` | Optional. The folder that contains `Gaea.Swarm.exe`. Only needed if Gaea is not found automatically. |
+| `GAEA_MCP_HOME` | Optional. Where the server keeps its files. Default: `<Documents>\gaea-mcp`. |
+
+You can delete the whole `"env"` block if you do not need it (also remove the comma before it).
+
+**Backslashes must be doubled in JSON:** write `D:\\Tools\\gaea-mcp`, not `D:\Tools\gaea-mcp`.
+
+**If uv is not found** (the server does not appear, or "spawn uv ENOENT"): run `where.exe uv` in
+PowerShell and use the full path it prints as `command`, for example
+`"command": "C:\\Users\\<you>\\.local\\bin\\uv.exe"`.
+
+### 5. Restart Claude Desktop
+
+Closing the window is not enough. Right-click the Claude icon in the **system tray** (next to the
+clock), choose **Quit**, then open Claude Desktop again.
+
+The first start takes 1–3 minutes: uv downloads Python and the dependencies, and the server finds
+Gaea, creates its data folder and builds its node data from your Gaea install (in the background).
+
+### 6. Check
+
+Ask Claude:
+
+> Run gaea doctor
+
+It should say **PASS**. If it says "setting up", wait a moment and ask again.
+
+## Claude Code
+
+- **Claude Code inside Claude Desktop** reads the same entry. Nothing else to do.
+- **Claude Code CLI:** run this once (change the folder):
+  ```powershell
+  claude mcp add gaea-mcp -- uv --directory "D:\Tools\gaea-mcp" run gaea-mcp
+  ```
+  Add `--env GAEA_PATH="C:\Program Files\QuadSpinner\Gaea 2"` before the `--` if Gaea is not found.
+- **Per project:** save [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) as `.mcp.json`
+  in your project folder.
+
+**Without downloading anything** (needs git; for a private repository also git credentials), use this
+as the entry instead:
+
+```json
+{ "command": "uvx", "args": ["--from", "git+https://github.com/ThilothamanViswesvaran/gaea-mcp", "gaea-mcp"] }
+```
+
+## First prompts to try
+
+1. "Run gaea doctor and tell me if anything is missing."
+2. "Make a snowy volcanic island, seed 42."
+3. "Build it at 1024 and show me the preview."
+4. "Insert a Thermal node between Mountain and Erosion2, then build again."
+5. "Convert the height map of the last build to RAW16 for Unreal."
+
+## Where files go
+
+The data folder is created on the first start. By default it is `<Documents>\gaea-mcp` (your real
+Documents folder, OneDrive included):
+
+```
+<Documents>\gaea-mcp\
+├─ workspace\sandbox\<YYYY-MM-DD>\   terrains, builds\, previews\, inputs\, packages\
+├─ workspace\projects\<project>\     promoted results
+├─ workspace\macros\                 installed .macro files
+├─ data\                             node data built from your Gaea (rebuilt when Gaea changes)
+├─ logs\
+└─ config.toml                       optional
+```
+
+The repository folder and the Gaea folder are never written to.
+
+### Sandbox and promote
+
+1. **New files go to the sandbox**: every `create` writes `<name>_v001.terrain` into today's sandbox
+   folder, every edit the next version (`_v002`, …). `graph undo` gives you the file before.
+2. **Your own files, anywhere**: give any full path (any drive, any folder) to read or edit a
+   `.terrain`. An edit saves the new version **next to your file** (`canyon.terrain` →
+   `canyon_v001.terrain`); your file itself is never changed.
+3. **Build and look**: `build start` → `jobs status` → `preview image`. Build outputs always go to the
+   sandbox.
+4. **Keep what you like**: `files promote path=alpine project=alps` copies the terrain and the outputs
+   of its newest build into `projects\alps` as the next version. `project` can also be any full folder
+   path. The sandbox original stays.
+5. **Pin and clean**: `files pin` protects an item; `files sandbox_clean` lists what is older than the
+   retention (a dry run) and removes it only with `dry_run=false`, after asking you. Today's folder and
+   pinned items are never removed.
+
+Safety rules that always hold: no existing file is overwritten (except a project version with
+`promote overwrite=true`, after your yes), terrains are archived instead of deleted (`files archive` /
+`unarchive`; only the sandbox clean-up removes files, after your yes), and nothing is ever written
+into the Gaea install folder or into the repository folder. A folder that receives terrains also gets a
+small `.history.json` (what `graph undo` reads).
+
+## Configuration
+
+Nothing needs to be configured. What the server uses, and how to change it:
+
+| What | Default | Change it with |
+|---|---|---|
+| Gaea folder | `GAEA_PATH`, else the Windows uninstall entry of Gaea 2, else `%ProgramFiles%\QuadSpinner\Gaea 2` | `GAEA_PATH` |
+| Data folder | `<Documents>\gaea-mcp` (your real Documents folder, OneDrive included) | `GAEA_MCP_HOME` |
+| Sandbox | `<data folder>\workspace\sandbox` | `GAEA_MCP_SANDBOX_DIR` |
+| Projects | `<data folder>\workspace\projects` | `GAEA_MCP_PROMOTE_DIRS` (several, separated by `;`) |
+| Logs | `<data folder>\logs\gaea-mcp.log` | `GAEA_MCP_LOG_DIR` |
+| Sandbox upkeep | 14 days retention, warning above 10 GB | `GAEA_MCP_SANDBOX_RETENTION_DAYS`, `GAEA_MCP_SANDBOX_MAX_GB` |
+| Builds | 1200 s timeout, 1024 px drafts, 512 px previews | `GAEA_MCP_BUILD_TIMEOUT_S`, `GAEA_MCP_DRAFT_RESOLUTION`, `GAEA_MCP_PREVIEW_SIZE` |
+
+Set environment variables in the `env` block of the MCP entry. Or write the same names in lower case,
+without the `GAEA_MCP_` prefix, into an optional `config.toml` in the data folder; environment variables
+override the file:
+
+```toml
+gaea_path = "D:\\Apps\\Gaea 2"
+promote_dirs = ["D:\\Terrains\\projects"]
+build_timeout_s = 1800
+```
+
+`gaea config` shows the values in use.
+
+## Confirmations
+
+These actions never run without your yes:
+
+| Action | What you are asked |
+|---|---|
+| Writing into a folder outside the data folder for the first time (`files allow_folder`) | the folder; asked once per folder |
+| `files promote` into a folder outside the data folder | the folder |
+| `files promote overwrite=true` over an existing project version | which version and output files are replaced |
+| `files sandbox_clean dry_run=false` | the items that would be removed for good, and their size |
+| `files archive` | the terrains, the number of paths and their size |
+| `settings delete_region` | the region, its size and the file |
+| `build` at 8192 px or more, `build region` | the file, the size, the most it can write |
+
+How you are asked depends on the client:
+
+- **With MCP elicitation**: a dialog. Decline, cancel or an unticked box means nothing happens.
+- **Without it** (no dialog appears): the tool refuses with `confirm_required` and one line that says
+  exactly what would happen. Claude asks you in the chat and, only after your yes, calls the tool again
+  with `confirm=true`. Nothing proceeds silently.
+
+Errors are one line of JSON with a `fix` that says what to do next:
+
+```json
+{"ok":false,"code":"unknown_node","message":"No node named 'Mountan'","fix":"did you mean Mountain, MountainSide, MountainRange?"}
+```
+
+## The 13 tools
+
+Each tool takes an `action`. You do not call them yourself; the prompts show what to ask for.
+
+| Tool | Actions | Example prompt |
+|---|---|---|
+| `gaea` | `info`, `doctor`, `logs`, `config` | "Run gaea doctor and tell me if anything is missing." |
+| `catalog` | `list_nodes`, `describe_node`, `search_examples`, `list_presets`, `list_modifiers` | "Which parameters does the Erosion2 node have?" |
+| `create` | `from_spec`, `from_preset`, `from_heightmap`, `from_dem`, `from_reference` | "Make a snowy volcanic island, seed 42." |
+| `inspect` | `summary`, `explain`, `find_nodes`, `trace_up`, `trace_down`, `diff`, `validate` | "Explain what `D:\Work\canyon.terrain` does, node by node." |
+| `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
+| `vars` | `list`, `add`, `set`, `bind`, `unbind`, `add_var_node`, `expose_knobs` | "Expose the Erosion2 duration of `alpine` as a variable called `age`." |
+| `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset` | "Apply the Unreal export preset to `alpine`." |
+| `settings` | `list`, `set_build`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
+| `build` | `start`, `variations`, `sweep`, `region` | "Build `alpine` at 1024." |
+| `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `estimate` | "How long would `alpine` take at 4096?" |
+| `preview` | `image`, `stats` | "Show me the colour map of the last build." |
+| `images` | `prepare`, `make_mask`, `crop`, `convert_output`, `package` | "Convert the height map of the last build to RAW16 for Unreal." |
+| `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
+
+There are also two MCP prompts, `terrain-from-text` and `terrain-from-image`, and the resources
+`gaea://node/{name}` and `gaea://example/{name}`.
+
+## Compatibility
+
+Tested on Gaea 2.3.0.1 (Enterprise). Other Gaea 2.x versions untested — node data is rebuilt
+automatically when the Gaea version changes; check with the gaea tool's doctor action. Gaea 1.x not
+supported. Community edition untested (may limit command-line builds). Tested with Claude Code and
+Claude Desktop over stdio; other MCP clients untested.
+
+Python 3.11 or newer (uv installs it for you).
+
+## Known limits
+
+- **Object, TileInput and MacroPort are not supported**: no Gaea-saved sample exists to learn them from.
+  To teach the server another node type, save a terrain that contains it from Gaea into
+  `<data folder>\data\captures` and restart.
+- **Some nodes are non-repeatable**: Crumble, Dusting, Erosion, FlowMap, Halftone, Outcrops, Scree,
+  Shrubs, SuperColor, TextureBase, Texturizer, Trees, Unity, Unreal and Wizard give slightly different
+  pixels on every build, even with a fixed seed.
+- **Reseed and Equalize can fail in certain setups**: Reseed right after a node without a Seed
+  parameter, Equalize on a constant input. The validator warns (`reseed_no_seed`,
+  `equalize_flat_input`).
+- **No live control of the open Gaea window**: the server works on files and headless builds. Open a
+  result with `files open_in_gaea`.
+- Mixer: at most 4 layers. Parameter value ranges are not known: types and enum values are checked.
+  Parameters never seen in a saved file are accepted with an "unverified key" warning.
+- Swarm builds powers of two from 512 px up.
+- A photo is not turned into a height map: `create from_reference kind=photo` answers with a checklist.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| **Gaea not found** (`gaea_not_found` from every tool) | Add `"env": { "GAEA_PATH": "…" }` to the MCP entry, pointing to the folder containing `Gaea.Swarm.exe`. Restart Claude. |
+| **uv not found** (the server does not appear, or "spawn uv ENOENT") | Use the full path of `uv.exe` as `command`, for example `C:\\Users\\<you>\\.local\\bin\\uv.exe` (`where.exe uv` prints it). Restart Claude. |
+| **"Setting up, try again in a few seconds"** (`setting_up`) | Wait. The first start builds the node data from your Gaea install. Ask again a moment later; `gaea doctor` shows the setup status. |
+| **Swarm errors** (`build_failed`, `swarm_crashed`, `build_timeout`) | Ask for `gaea doctor` and `gaea logs`. `jobs report` names the failing node and the log lines. Build once more; lower the resolution; check that the terrain opens in Gaea (`files open_in_gaea`). A licence problem shows in the report too: Swarm needs the same licence as Gaea. |
+| **The server does not start** | Run `uv --directory "D:\Tools\gaea-mcp" run gaea-mcp doctor` in a terminal: it prints every check. The log is `<data folder>\logs\gaea-mcp.log` (`gaea logs`). |
+| **`confirm_required`** | Not an error: Claude must ask you first. Say yes or no in the chat. |
+
+`gaea-mcp --version` prints the version; `gaea-mcp doctor` runs the checks from a terminal.
+
+## Updating
+
+1. Download the new ZIP and extract it over the old folder, or run `git pull` in the folder.
+2. Quit Claude Desktop from the tray and open it again.
+
+Your data folder and settings are kept.
+
+## Uninstall
+
+1. Remove the `"gaea-mcp"` entry from `claude_desktop_config.json` (CLI: `claude mcp remove gaea-mcp`).
+2. Restart Claude.
+3. Delete the gaea-mcp folder.
+4. Delete the data folder (`<Documents>\gaea-mcp`, or your `GAEA_MCP_HOME`). Copy out any terrains you
+   want to keep first.
+
+## Development
+
+```powershell
+uv run pytest        # needs neither Gaea nor any Gaea file
+uv run ruff check .
+```
+
+## License
+
+[MIT](LICENSE).
+
+Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
+
+Gaea is a product of QuadSpinner. This project is not affiliated with or endorsed by QuadSpinner.

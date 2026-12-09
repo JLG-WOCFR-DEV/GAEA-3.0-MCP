@@ -1,0 +1,49 @@
+[project]
+name = "gaea-mcp"
+version = "1.0.0"
+description = "MCP server for QuadSpinner Gaea 2: reads and writes .terrain files and runs headless builds."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Thilothaman Viswesvaran", email = "thiloth.studio@gmail.com" }]
+keywords = ["mcp", "gaea", "quadspinner", "terrain", "claude"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "mcp",
+    "pydantic>=2",
+    "pillow",
+    "numpy",
+    "tifffile",
+    "psutil",
+    "json5",
+]
+
+[project.scripts]
+gaea-mcp = "gaea_mcp.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gaea_mcp"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "T20"]

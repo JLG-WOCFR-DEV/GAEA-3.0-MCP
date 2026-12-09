@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "gaea-mcp": {
+      "command": "uv",
+      "args": ["--directory", "D:\\Tools\\gaea-mcp", "run", "gaea-mcp"],
+      "env": {
+        "GAEA_PATH": "C:\\Program Files\\QuadSpinner\\Gaea 2",
+        "GAEA_MCP_HOME": "D:\\GaeaMCP"
+      }
+    }
+  }
+}

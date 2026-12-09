@@ -1,0 +1,159 @@
+{
+ "name": "canyon_river",
+ "title": "Canyon with river",
+ "about": "deep canyon cut by erosion, optional river",
+ "words": [
+  "canyon",
+  "gorge",
+  "ravine",
+  "river",
+  "valley"
+ ],
+ "based_on": "Canyon River with Sea",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 37753,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "k.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "style": {
+   "type": "choice",
+   "default": "Eroded",
+   "choices": [
+    "Classic",
+    "Eroded",
+    "Eroded2",
+    "Strata",
+    "Both"
+   ],
+   "targets": [
+    "k.Style"
+   ],
+   "about": "Canyon Style"
+  },
+  "depth": {
+   "type": "float",
+   "default": 1.0,
+   "min": 0.3,
+   "max": 1.0,
+   "targets": [
+    "k.Depth"
+   ],
+   "about": "Canyon Depth"
+  },
+  "valley": {
+   "type": "float",
+   "default": 0.58,
+   "min": 0.1,
+   "max": 1.0,
+   "targets": [
+    "k.Valley"
+   ],
+   "about": "Canyon Valley: width of the floor"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 15.0,
+   "min": 2.0,
+   "max": 75.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration"
+  },
+  "river": {
+   "type": "bool",
+   "default": true,
+   "targets": [],
+   "about": "adds a Rivers node"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "k",
+    "type": "Canyon"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2",
+    "params": {
+     "Downcutting": 0.55,
+     "ErosionScale": 141.0
+    }
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "r",
+    "type": "Rivers",
+    "when": "river",
+    "params": {
+     "Water": 0.9,
+     "Width": 0.5,
+     "Headwaters": 300
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 176,
+     "Enhance": "Equalize"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "k",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "r"
+   },
+   {
+    "from": "r",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "r",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

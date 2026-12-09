@@ -1,0 +1,156 @@
+{
+ "name": "glacier_valley",
+ "title": "Glacier valley",
+ "about": "alpine mountainside under snow with a glacier",
+ "words": [
+  "glacier",
+  "ice",
+  "arctic",
+  "frozen",
+  "fjord",
+  "snowfield"
+ ],
+ "based_on": "Glacier - Basic Setup",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 51156,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "direction": {
+   "type": "int",
+   "default": 41,
+   "min": 0,
+   "max": 360,
+   "targets": [
+    "g.Direction"
+   ],
+   "about": "Glacier Direction in degrees"
+  },
+  "breakage": {
+   "type": "float",
+   "default": 0.82,
+   "min": 0.0,
+   "max": 1.0,
+   "targets": [
+    "g.Breakage"
+   ],
+   "about": "Glacier Breakage: crevasses"
+  },
+  "snow": {
+   "type": "float",
+   "default": 0.85,
+   "min": 0.1,
+   "max": 1.0,
+   "targets": [
+    "sn.Intensity"
+   ],
+   "about": "Snow Intensity"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 3.0,
+   "min": 1.0,
+   "max": 40.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "MountainSide",
+    "params": {
+     "Scale": 0.98,
+     "Style": "Alpine"
+    }
+   },
+   {
+    "id": "e",
+    "type": "Erosion2"
+   },
+   {
+    "id": "sn",
+    "type": "Snow",
+    "params": {
+     "Duration": 0.94,
+     "SettleThaw": 1.0,
+     "Melt": 0.11,
+     "SlipOffAngle": 3.0,
+     "AdheredSnowMass": 1.46,
+     "ModelScale": 13.0
+    }
+   },
+   {
+    "id": "g",
+    "type": "Glacier",
+    "params": {
+     "Scale": 0.9,
+     "Scale2": 0.64,
+     "SecondaryBreakage": true,
+     "FlowBreakage": true
+    }
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 176
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "sn"
+   },
+   {
+    "from": "sn",
+    "to": "g"
+   },
+   {
+    "from": "g",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "g",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

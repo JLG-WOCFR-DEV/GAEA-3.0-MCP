@@ -1,0 +1,92 @@
+{
+ "name": "desert_dunes",
+ "title": "Desert dunes",
+ "about": "sea of sand dunes",
+ "words": [
+  "desert",
+  "dunes",
+  "sand",
+  "sahara",
+  "erg"
+ ],
+ "based_on": "capture missing_1 (DuneSea)",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 10446,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "d.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "dune_type": {
+   "type": "choice",
+   "default": "B",
+   "choices": [
+    "A",
+    "B",
+    "C",
+    "D"
+   ],
+   "targets": [
+    "d.DuneType"
+   ],
+   "about": "DuneSea Dune Type: dune shape"
+  },
+  "height": {
+   "type": "float",
+   "default": 0.37,
+   "min": 0.1,
+   "max": 1.0,
+   "targets": [
+    "d.Height"
+   ],
+   "about": "DuneSea Height"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "d",
+    "type": "DuneSea"
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "Library": "Sand",
+     "LibraryItem": 240
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "d",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "a",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

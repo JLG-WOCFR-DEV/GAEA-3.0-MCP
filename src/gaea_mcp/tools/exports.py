@@ -1,0 +1,404 @@
+"""Tool ``exports``: what a build writes: export marks, exported ports, Export nodes, engine presets.
+
+Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
+
+Shapes: a mark is the node's ``SaveDefinition`` (F3, capture 00), its format is
+``Format`` (capture 19), an output port is written while it has ``IsExporting`` (capture 18), the render
+intent is ``RenderIntentOverride`` (capture 20). One port on its own is an Export node fed from it and
+marked (capture 09); an Export node with ``Location: Custom`` writes into its own folder and carries no
+mark (capture 16). Export enable is global: nothing here is per build profile.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from mcp.server.mcpserver import MCPServer
+from pydantic import Field
+
+from ..config import get_config
+from ..core import features as ft
+from ..core import graph as g
+from ..core import views
+from ..core.errors import GaeaError
+from ..core.sandbox import check_write_folder, split_version
+from ..core.skeleton import nodes
+from ..core.templates import get_templates
+from ..strict import make_strict
+from .common import guard, need, open_terrain, reply, save, to_json
+
+ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset"]
+Preset = Literal["unreal", "unity", "blender", "houdini"]
+Intent = Literal["Heightfield", "Mask", "Color"]
+# File extensions Swarm 2.3.0.1 wrote in test builds; other formats are shown by name only.
+EXTENSIONS = {
+    "EXR": "exr",
+    "PNG8": "png",
+    "PNG16": "png",
+    "TIFF16": "tif",
+    "UshortRaw": "raw",
+    "UshortRaw16": "r16",
+    "FloatRaw32": "r32",
+}
+# Engine presets: one format per kind of output (height map, mask / weightmap, colour map).
+PRESETS: dict[str, dict[str, str]] = {
+    "unreal": {"height": "PNG16", "mask": "PNG8", "color": "PNG8"},  # landscape: 16-bit height, 8-bit layers
+    "unity": {"height": "UshortRaw", "mask": "PNG8", "color": "PNG8"},  # terrain: 16-bit .raw, little-endian
+    "blender": {"height": "EXR", "mask": "EXR", "color": "EXR"},  # 32-bit float for displacement
+    "houdini": {"height": "EXR", "mask": "EXR", "color": "EXR"},  # heightfield file reads EXR
+}
+PRESET_NOTES = {
+    "unreal": "import the height PNG as a landscape, the 8-bit masks as layer weightmaps",
+    "unity": "Import Raw: 16 bit, Windows byte order, the build resolution",
+    "blender": "use the height EXR as displacement (Non-Color)",
+    "houdini": "read the EXRs with HeightField File",
+}
+COLOR_NODES = ("CLUTer", "ColorErosion", "RGBMerge", "SatMap", "SuperColor", "Synth", "Tint", "WaterColor")
+COLOR_FORMATS = ("PNG8", "JPEG", "TIFF8")
+BAD_FILE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _is_export_node(node: dict[str, Any]) -> bool:
+    return g.node_kind(node) == "Export"
+
+
+def _outs(node: dict[str, Any]) -> list[dict[str, Any]]:
+    return [p for p in node["Ports"]["$values"] if "Out" in p["Type"]]
+
+
+def _exported(node: dict[str, Any]) -> list[str]:
+    return [p["Name"] for p in _outs(node) if p.get("IsExporting")]
+
+
+def _kind(node: dict[str, Any]) -> str:
+    """height | mask | color for one marked node (one format per node, as in Gaea)."""
+    intent = {"Mask": "mask", "Color": "color", "Heightfield": "height"}.get(
+        str(node.get("RenderIntentOverride"))
+    )
+    if intent:
+        return intent
+    if g.node_kind(node) in COLOR_NODES or node.get("SaveDefinition", {}).get("Format") in COLOR_FORMATS:
+        return "color"
+    primary = [p["Name"] for p in _outs(node) if p["Type"].startswith("Primary")]
+    return "height" if set(primary) & set(_exported(node)) or _is_export_node(node) else "mask"
+
+
+def _files(node: dict[str, Any]) -> str:
+    save_def = node["SaveDefinition"]
+    ext = EXTENSIONS.get(save_def.get("Format"), "")
+    dot = f".{ext}" if ext else ""
+    if _is_export_node(node):  # Swarm writes <Filename>.<ext> for an Export node (test build)
+        return f"{save_def['Filename']}{dot}"
+    return ", ".join(f"{save_def['Filename']}_{port}{dot}" for port in _exported(node)) or "no port"
+
+
+def _line(node: dict[str, Any]) -> str:
+    save_def = node["SaveDefinition"]
+    off = "" if save_def.get("IsEnabled") else " (off)"
+    return f"{views.label(node)}: {_files(node)} [{save_def.get('Format')}, {_kind(node)}]{off}"
+
+
+def _custom(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    return [n for n in nodes(doc).values() if _is_export_node(n) and n.get("Location") == "Custom"]
+
+
+def list_exports(doc: dict[str, Any], detail: bool) -> str:
+    marked = [n for n in nodes(doc).values() if isinstance(n.get("SaveDefinition"), dict)]
+    custom = _custom(doc)
+    if detail:
+        rows = [
+            {
+                "node": n["Id"],
+                "name": n["Name"],
+                "filename": n["SaveDefinition"]["Filename"],
+                "format": n["SaveDefinition"].get("Format"),
+                "ports": _exported(n),
+                "kind": _kind(n),
+                "enabled": bool(n["SaveDefinition"].get("IsEnabled")),
+            }
+            for n in marked
+        ]
+        folders = [{"node": n["Id"], "name": n["Name"], "folder": n.get("OutputPath")} for n in custom]
+        return to_json({"exports": rows, "export_nodes_with_folder": folders})
+    lines = [f"{len(marked)} export marks, {len(custom)} Export nodes with their own folder"]
+    lines += [_line(n) for n in marked]
+    lines += [
+        f"{views.label(n)}: {n['Name']}.{EXTENSIONS.get(n.get('Format', 'EXR'), '?')} in "
+        f"{n.get('OutputPath')} (not in the build folder)"
+        for n in custom
+    ]
+    if not marked:
+        lines.append("nothing is marked: a build would write no files (exports mark_node)")
+    return reply(lines)
+
+
+def _set_format(doc: dict[str, Any], node: dict[str, Any], fmt: str) -> None:
+    """The file format of a mark. An Export node has a ``Format`` parameter of its own, and that is the
+    one Swarm reads (test builds: ``SaveDefinition.Format`` alone leaves its file an EXR), so both
+    are set; EXR is the parameter's default and is not written (capture 09)."""
+    if fmt not in ft.EXPORT_FORMATS:
+        raise GaeaError(
+            "bad_format", f"Unknown export format {fmt!r}", "use: " + ", ".join(ft.EXPORT_FORMATS)
+        )
+    if "SaveDefinition" in node:
+        ft.set_export_format(doc, node["Id"], fmt)
+    if _is_export_node(node):
+        node.pop("Format", None)
+        if fmt != "EXR":
+            g.set_params(node, g.lookup_template(get_templates(), "Export"), {"Format": fmt})
+
+
+def _filename(doc: dict[str, Any], wanted: str | None, default: str, node_id: int) -> str:
+    """A file name without path characters that no other mark uses (two marks would overwrite each other)."""
+    name = (wanted or default).strip()
+    if not name or BAD_FILE_CHARS.search(name):
+        raise GaeaError("bad_filename", f"{name!r} is not a file name", "letters, digits, _ and - only")
+    taken = {
+        n["SaveDefinition"]["Filename"].lower()
+        for n in nodes(doc).values()
+        if isinstance(n.get("SaveDefinition"), dict) and n["Id"] != node_id
+    }
+    if name.lower() not in taken:
+        return name
+    if wanted:
+        raise GaeaError(
+            "duplicate_filename", f"Another export already writes {name!r}", "pass another filename"
+        )
+    return next(f"{name}{n}" for n in range(2, 1000) if f"{name}{n}".lower() not in taken)
+
+
+def _select_ports(doc: dict[str, Any], node: dict[str, Any], ports: str | list[str]) -> None:
+    outs = _outs(node)
+    if ports == "all":
+        wanted = [p["Name"] for p in outs]
+    elif ports == "primary":
+        wanted = [p["Name"] for p in outs if p["Type"].startswith("Primary")] or [outs[0]["Name"]]
+    else:
+        names = [ports] if isinstance(ports, str) else list(ports)
+        wanted = [g.find_port(node, name, "Out")["Name"] for name in names]
+    for port in outs:
+        ft.set_port_export(doc, node["Id"], port["Name"], port["Name"] in wanted)
+
+
+def _mark_node(
+    doc: dict[str, Any],
+    node: dict[str, Any],
+    fmt: str | None,
+    filename: str | None,
+    ports: str | list[str] | None,
+    intent: str | None,
+    on: bool,
+) -> str:
+    if not on:
+        if "SaveDefinition" not in node:
+            raise GaeaError("not_marked", f"{views.label(node)} has no export mark", "use exports list")
+        g.unmark_export(doc, node["Id"])
+        return f"{views.label(node)}: export mark removed"
+    if not _outs(node):
+        raise GaeaError("no_output", f"{views.label(node)} has no output port", "mark its input node")
+    save_def = node.get("SaveDefinition")
+    if save_def is None:
+        name = _filename(doc, filename, node["Name"], node["Id"])
+        ft.export_node(doc, node["Id"], name, "EXR", "primary" if ports is None else ports, intent)
+        _set_format(doc, node, fmt or "EXR")
+    else:  # an existing mark: only what was asked for changes (capture 19: the format alone)
+        if not save_def.get("IsEnabled"):
+            ft.set_export_enabled(doc, node["Id"], True)
+        if fmt:
+            _set_format(doc, node, fmt)
+        if filename:
+            save_def["Filename"] = _filename(doc, filename, node["Name"], node["Id"])
+        if ports is not None:
+            _select_ports(doc, node, ports)
+        if intent:
+            ft.set_render_intent(doc, node["Id"], intent)
+    return _line(node)
+
+
+def _add_export_node(
+    doc: dict[str, Any],
+    source: dict[str, Any],
+    port: str | None,
+    fmt: str | None,
+    filename: str | None,
+    folder: str | None,
+    intent: str | None,
+    warnings: list[str],
+) -> str:
+    cfg = get_config()
+    templates = get_templates()
+    template = g.lookup_template(templates, "Export")
+    primary = g.primary_port(source, "Out")
+    out = g.find_port(source, port, "Out")["Name"] if port else primary
+    params: dict[str, Any] = {}
+    if folder:
+        target = Path(folder)
+        if not target.is_absolute():
+            raise GaeaError("bad_path", f"{folder} is not a full path", "pass a full folder path")
+        check_write_folder(target, cfg)
+        params = {"Location": "Custom", "OutputPath": str(target)}
+    new, more = g.create_node(doc, template, params, name=filename if folder else None)
+    warnings += more
+    spot = source["Position"]
+    new["Position"] = {"X": g.f32(spot.get("X", 0.0) + g.X_STEP), "Y": spot.get("Y", g.ORIGIN[1])}
+    g.connect(doc, source["Id"], new["Id"], out, "In")
+    intent = intent or (None if out == primary else "Mask")  # capture 09: Mask on Erosion2's Flow
+    if intent:
+        ft.set_render_intent(doc, new["Id"], intent, templates)
+    head = f"added {views.label(new)} <- {source['Id']}.{out}"
+    if folder:
+        _set_format(doc, new, fmt or "EXR")
+        warnings.append(
+            "an Export node with its own folder writes there, not into the build folder: jobs and preview "
+            "do not see its file"
+        )
+        return f"{head}, writes into {params['OutputPath']}"
+    g.mark_export(doc, new["Id"], template, _filename(doc, filename, new["Name"], new["Id"]), "EXR")
+    _set_format(doc, new, fmt or "EXR")
+    return f"{head}: {_files(new)} [{new['SaveDefinition']['Format']}]"
+
+
+def _apply_preset(doc: dict[str, Any], preset: str) -> list[str]:
+    formats = PRESETS[preset]
+    marked = [n for n in nodes(doc).values() if isinstance(n.get("SaveDefinition"), dict)]
+    lines = []
+    if not marked:  # nothing chosen yet: the ends of the graph are what the terrain is
+        fed = {source for source, _, _, _ in g.edges(doc)}
+        ends = [n for n in nodes(doc).values() if n["Id"] not in fed and _outs(n) and not _is_export_node(n)]
+        if not ends:
+            raise GaeaError("nothing_to_export", "The terrain has no node to export", "add nodes first")
+        for node in ends:
+            ft.export_node(doc, node["Id"], _filename(doc, None, node["Name"], node["Id"]), "EXR", "primary")
+        marked = ends
+        lines.append(f"nothing was marked: marked the {len(ends)} end nodes of the graph")
+    for node in marked:
+        kind = _kind(node)  # before the format changes: an 8-bit format is one of the signs of a colour map
+        before = node["SaveDefinition"].get("Format")
+        _set_format(doc, node, formats[kind])
+        change = formats[kind] if before == formats[kind] else f"{before} -> {formats[kind]}"
+        lines.append(f"{views.label(node)}: {kind}, {change}, {_files(node)}")
+    return [f"preset {preset}: {len(marked)} exports. {PRESET_NOTES[preset]}", *lines]
+
+
+def edit_exports(
+    action: str,
+    file: str,
+    node: int | str | None = None,
+    port: str | None = None,
+    format: str | None = None,  # noqa: A002 - the argument name the model sees
+    filename: str | None = None,
+    ports: str | list[str] | None = None,
+    intent: str | None = None,
+    on: bool = True,
+    folder: str | None = None,
+    preset: str | None = None,
+    save_to: str | None = None,
+    detail: bool = False,
+) -> str:
+    cfg = get_config()
+    path, doc = open_terrain(file, cfg)
+    if action == "list":
+        return list_exports(doc, detail)
+    warnings: list[str] = []
+    if action == "apply_preset":
+        lines = _apply_preset(doc, need(preset, "preset", action))
+    else:
+        target = g.find_node(doc, need(node, "node", action))
+        if action == "mark_node":
+            lines = [_mark_node(doc, target, format, filename, ports, intent, on)]
+        elif action == "mark_port":
+            name = g.find_port(target, need(port, "port", action), "Out")["Name"]
+            if "SaveDefinition" not in target:
+                if not on:
+                    raise GaeaError(
+                        "not_marked", f"{views.label(target)} has no export mark", "nothing to do"
+                    )
+                marked_as = _filename(doc, filename, target["Name"], target["Id"])
+                ft.export_node(doc, target["Id"], marked_as, "EXR", [name])
+                _set_format(doc, target, format or "EXR")
+            else:
+                ft.set_port_export(doc, target["Id"], name, on)
+                if format:
+                    _set_format(doc, target, format)
+            if not _exported(target):
+                warnings.append(f"no port of {views.label(target)} is exported now")
+            lines = [_line(target)]
+        else:  # add_export_node
+            lines = [_add_export_node(doc, target, port, format, filename, folder, intent, warnings)]
+    base = split_version(path.stem)[0]
+    out_path, notes = save(doc, base, f"exports.{action}", path, save_to, warnings, cfg)
+    if detail:
+        return to_json({"file": str(out_path), "done": lines, "warnings": notes})
+    return reply([f"saved: {out_path}", *lines, *notes])
+
+
+def register(mcp: MCPServer) -> None:
+    """Register the ``exports`` tool on ``mcp``."""
+
+    @mcp.tool(name="exports", structured_output=False)
+    def exports(
+        action: Annotated[
+            ExportsAction,
+            Field(description="list | mark_node | mark_port | add_export_node | apply_preset"),
+        ],
+        file: Annotated[
+            str, Field(max_length=260, description="terrain name (alpine or alpine_v003) or path")
+        ],
+        node: Annotated[int | str | None, Field(description="node id or name")] = None,
+        port: Annotated[
+            str | None, Field(max_length=40, description="mark_port, add_export_node: output port")
+        ] = None,
+        format: Annotated[  # noqa: A002
+            str | None,
+            Field(max_length=12, description="EXR (default), PNG16, PNG8, TIFF16, UshortRaw, FloatRaw32 …"),
+        ] = None,
+        filename: Annotated[
+            str | None, Field(max_length=60, description="file name without extension; default: node name")
+        ] = None,
+        ports: Annotated[
+            str | list[str] | None,
+            Field(description="mark_node: primary (default) | all | port names"),
+        ] = None,
+        intent: Annotated[
+            Intent | None, Field(description="render intent: Heightfield | Mask | Color")
+        ] = None,
+        on: Annotated[bool, Field(description="false: remove the mark / stop exporting the port")] = True,
+        folder: Annotated[
+            str | None, Field(max_length=260, description="add_export_node: its own output folder")
+        ] = None,
+        preset: Annotated[
+            Preset | None, Field(description="apply_preset: unreal | unity | blender | houdini")
+        ] = None,
+        save_to: Annotated[
+            str | None,
+            Field(
+                max_length=200,
+                description="project or full folder; default: sandbox, or next to an outside file",
+            ),
+        ] = None,
+        detail: Annotated[bool, Field(description="JSON result")] = False,
+    ) -> str:
+        """What a build writes: list, mark a node or one port, add an Export node, apply an engine preset."""
+        return guard(
+            "exports",
+            action,
+            lambda: edit_exports(
+                action,
+                file,
+                node,
+                port,
+                format,
+                filename,
+                ports,
+                intent,
+                on,
+                folder,
+                preset,
+                save_to,
+                detail,
+            ),
+        )
+
+    make_strict(mcp, "exports")

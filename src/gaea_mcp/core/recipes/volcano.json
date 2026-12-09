@@ -1,0 +1,257 @@
+{
+ "name": "volcano",
+ "title": "Volcano",
+ "about": "volcanic cone with crater; island and snow options",
+ "words": [
+  "volcano",
+  "volcanic",
+  "crater",
+  "caldera",
+  "cone",
+  "volcanic island"
+ ],
+ "based_on": "Volcano",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 39669,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "v.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "mouth": {
+   "type": "float",
+   "default": 0.49,
+   "min": 0.1,
+   "max": 0.9,
+   "targets": [
+    "v.Mouth"
+   ],
+   "about": "Volcano Mouth: crater size"
+  },
+  "surface": {
+   "type": "choice",
+   "default": "Smooth",
+   "choices": [
+    "Smooth",
+    "Eroded"
+   ],
+   "targets": [
+    "v.Surface"
+   ],
+   "about": "Volcano Surface"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 25.0,
+   "min": 2.0,
+   "max": 75.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration"
+  },
+  "island": {
+   "type": "bool",
+   "default": false,
+   "targets": [],
+   "about": "adds a Sea node: the cone stands in the sea"
+  },
+  "sea_level": {
+   "type": "float",
+   "default": 0.1,
+   "min": 0.01,
+   "max": 0.5,
+   "targets": [
+    "s.Level"
+   ],
+   "about": "Sea Level (with island)"
+  },
+  "snow": {
+   "type": "bool",
+   "default": false,
+   "targets": [],
+   "about": "adds a Snow node and white on the colour map"
+  },
+  "snow_amount": {
+   "type": "float",
+   "default": 0.14,
+   "min": 0.05,
+   "max": 1.0,
+   "targets": [
+    "sn.Intensity"
+   ],
+   "about": "Snow Intensity (with snow): how much settles"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "v",
+    "type": "Volcano"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2",
+    "params": {
+     "Downcutting": 0.1
+    }
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "s",
+    "type": "Sea",
+    "when": "island"
+   },
+   {
+    "id": "sn",
+    "type": "Snow",
+    "when": "snow",
+    "params": {
+     "Duration": 0.04,
+     "SettleThaw": 0.9,
+     "SnowLine": 0.084,
+     "SlipOffAngle": 14.9,
+     "AdheredSnowMass": 4.86,
+     "ModelScale": 1.95
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "Library": "Sand",
+     "LibraryItem": 240,
+     "Enhance": "Equalize"
+    }
+   },
+   {
+    "id": "d",
+    "type": "Tint",
+    "name": "WaterTint",
+    "params": {
+     "Start": [
+      0.18447499,
+      0.36130682,
+      0.3915725
+     ],
+     "End": [
+      0.030713445,
+      0.107023105,
+      0.10224174
+     ]
+    },
+    "when": "island"
+   },
+   {
+    "id": "wc",
+    "type": "Combine",
+    "name": "WaterColor",
+    "params": {
+     "Ratio": 1.0
+    },
+    "when": "island"
+   },
+   {
+    "id": "w",
+    "type": "Combine",
+    "when": "snow",
+    "params": {
+     "Ratio": 1.0
+    },
+    "name": "SnowColor"
+   }
+  ],
+  "edges": [
+   {
+    "from": "v",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "s"
+   },
+   {
+    "from": "s",
+    "to": "sn"
+   },
+   {
+    "from": "sn",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   },
+   {
+    "from": "c",
+    "to": "wc"
+   },
+   {
+    "from": "wc",
+    "to": "w"
+   },
+   {
+    "from": "s",
+    "from_port": "Depth",
+    "to": "d"
+   },
+   {
+    "from": "d",
+    "to": "wc",
+    "to_port": "Input2"
+   },
+   {
+    "from": "s",
+    "from_port": "Water",
+    "to": "wc",
+    "to_port": "Mask"
+   },
+   {
+    "from": "sn",
+    "from_port": "Snow",
+    "to": "w",
+    "to_port": "Input2"
+   },
+   {
+    "from": "sn",
+    "from_port": "Snow",
+    "to": "w",
+    "to_port": "Mask"
+   }
+  ],
+  "exports": [
+   {
+    "node": "sn",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "w",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

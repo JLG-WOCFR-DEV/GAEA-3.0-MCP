@@ -1,0 +1,149 @@
+{
+ "name": "mesa_plateau",
+ "title": "Mesa / plateau",
+ "about": "flat-topped sandstone mesa with layered cliffs",
+ "words": [
+  "mesa",
+  "plateau",
+  "butte",
+  "tableland",
+  "sandstone",
+  "layered"
+ ],
+ "based_on": "Mesa",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 18013,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "height": {
+   "type": "float",
+   "default": 2.26,
+   "min": 1.0,
+   "max": 3.0,
+   "targets": [
+    "m.Height"
+   ],
+   "about": "Mountain Height"
+  },
+  "layers": {
+   "type": "int",
+   "default": 4,
+   "min": 1,
+   "max": 8,
+   "targets": [
+    "s.Passes"
+   ],
+   "about": "Sandstone Passes: number of rock layers"
+  },
+  "spacing": {
+   "type": "float",
+   "default": 0.81,
+   "min": 0.1,
+   "max": 1.0,
+   "targets": [
+    "s.Spacing"
+   ],
+   "about": "Sandstone Spacing"
+  },
+  "downcutting": {
+   "type": "float",
+   "default": 0.7,
+   "min": 0.0,
+   "max": 0.9,
+   "targets": [
+    "e.Downcutting"
+   ],
+   "about": "Erosion2 Downcutting: deeper gullies"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "Mountain",
+    "params": {
+     "Bulk": "High"
+    }
+   },
+   {
+    "id": "e",
+    "type": "Erosion2",
+    "params": {
+     "ErosionScale": 1940.0
+    }
+   },
+   {
+    "id": "s",
+    "type": "Sandstone",
+    "params": {
+     "Tilt": 0.23,
+     "Chaos": 0.32
+    }
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 569,
+     "Reverse": true
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "s"
+   },
+   {
+    "from": "s",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "a",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

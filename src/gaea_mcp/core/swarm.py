@@ -1,0 +1,495 @@
+"""Run ``Gaea.Swarm.exe`` builds as background jobs.
+
+Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
+
+Launch method: Swarm dies with ``System.IO.IOException: The handle is
+invalid`` when its stdout is redirected, and builds fine when it owns a console. So it is started with
+its own hidden console and NO redirected handles (passing any of stdin/stdout/stderr would hand it this
+process's handles). Nothing of Swarm's output can reach this process's stdout. Progress and errors are
+read from the log file Swarm writes to ``<Gaea>\\Data\\Logs\\<time>-SWARM.txt``.
+
+Facts from test builds:
+- ``--resolution`` below 512 is ignored without a message; only powers of two from 512 up are passed.
+- ``-v name=value`` sets a variable. The help text's ``-v name:value`` makes Swarm exit 0 at once with
+  no output and no log, so **exit 0 without output files is a failed build**.
+- ``--vars <file.json>`` takes one JSON object ``{"name": value}`` (a list is refused); a ``.txt`` file
+  takes ``name=value`` lines. ``--seed <n>`` changes the result (mutation seed).
+- No ``report.json`` is written; the log has the per-node steps and the export times.
+
+Jobs run on worker threads (``MAX_CONCURRENT_BUILDS`` at a time), so a tool call returns at once. A
+finished job leaves ``.job.json`` in its build folder, so it can still be read after a restart.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import re
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+from ..config import SWARM_ARGS, Config, get_config
+from .errors import GaeaError
+
+log = logging.getLogger("gaea_mcp.swarm")
+
+MIN_RESOLUTION = 512
+FAILURE_MARKS = ("failed to load", "build failed", "unhandled exception", " err ", " ftl ")
+JOB_FILE = ".job.json"
+VARS_FILE = "vars.json"
+SIDE_FILES = (JOB_FILE, VARS_FILE)  # written by the MCP into a build folder; not build outputs
+ACTIVE = ("queued", "running")
+STEP = re.compile(r"^\[(\d\d:\d\d:\d\d)\] (\w+) (?:\[(\d+)\] (.*?) - )?(.*)$")
+POLL_S = 0.2
+
+
+@dataclass
+class SwarmResult:
+    exit_code: int | None
+    seconds: float
+    outputs: list[Path] = field(default_factory=list)
+    log_file: Path | None = None
+    failure_lines: list[str] = field(default_factory=list)
+    crash_log: Path | None = None
+    timed_out: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return (
+            self.exit_code == 0
+            and not self.timed_out
+            and not self.failure_lines
+            and not self.crash_log
+            and bool(self.outputs)
+        )
+
+
+@dataclass
+class Job:
+    id: str
+    terrain: str
+    buildpath: str
+    resolution: int | None = None
+    seed: int | None = None
+    variables: dict[str, Any] = field(default_factory=dict)
+    profile: str | None = None
+    region: str | None = None
+    label: str = ""  # what this build is, e.g. "seed 7" or "Duration=12"
+    timeout_s: float = 1200.0
+    state: str = "queued"  # queued | running | done | failed | cancelled | timeout
+    created: float = 0.0
+    started: float | None = None
+    finished: float | None = None
+    exit_code: int | None = None
+    pid: int | None = None
+    outputs: list[str] = field(default_factory=list)
+    log_file: str | None = None
+    crash_log: str | None = None
+    failure_lines: list[str] = field(default_factory=list)
+    message: str = ""
+    cancel: bool = field(default=False, repr=False)
+
+    @property
+    def seconds(self) -> float:
+        if self.started is None:
+            return 0.0
+        return round((self.finished or time.time()) - self.started, 1)
+
+    @property
+    def ok(self) -> bool:
+        return self.state == "done"
+
+    def result(self) -> SwarmResult:
+        return SwarmResult(
+            exit_code=self.exit_code,
+            seconds=self.seconds,
+            outputs=[Path(p) for p in self.outputs],
+            log_file=Path(self.log_file) if self.log_file else None,
+            failure_lines=list(self.failure_lines),
+            crash_log=Path(self.crash_log) if self.crash_log else None,
+            timed_out=self.state == "timeout",
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data.pop("cancel")
+        data["seconds"] = self.seconds
+        return data
+
+
+def check_resolution(resolution: int | None) -> None:
+    if resolution is not None and (resolution < MIN_RESOLUTION or resolution & (resolution - 1)):
+        raise GaeaError(
+            "bad_resolution",
+            f"Swarm ignores --resolution {resolution} and builds at the file's own resolution",
+            f"use a power of two from {MIN_RESOLUTION} up",
+        )
+
+
+def swarm_command(
+    cfg: Config,
+    terrain: Path,
+    buildpath: Path,
+    resolution: int | None = None,
+    seed: int | None = None,
+    vars_file: Path | None = None,
+    profile: str | None = None,
+    region: str | None = None,
+) -> list[str]:
+    """The argument list for one build (long names with a double dash)."""
+    args = [str(cfg.swarm_exe), SWARM_ARGS["filename"], str(terrain), SWARM_ARGS["silent"]]
+    if resolution is not None:
+        args += [SWARM_ARGS["resolution"], str(resolution)]
+    args += [SWARM_ARGS["buildpath"], str(buildpath), SWARM_ARGS["ignorecache"]]
+    if seed is not None:
+        args += [SWARM_ARGS["seed"], str(int(seed))]
+    if vars_file is not None:
+        args += [SWARM_ARGS["vars_file"], str(vars_file)]
+    if profile:
+        args += [SWARM_ARGS["profile"], profile]
+    if region:
+        args += [SWARM_ARGS["region"], region]
+    return args
+
+
+def kill_tree(pid: int) -> None:
+    try:
+        parent = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return
+    procs = parent.children(recursive=True) + [parent]
+    for proc in procs:
+        try:
+            proc.kill()
+        except psutil.NoSuchProcess:
+            pass
+    psutil.wait_procs(procs, timeout=5)
+
+
+def _new_logs(folder: Path, pattern: str, since: float) -> list[Path]:
+    try:
+        found = [p for p in folder.glob(pattern) if p.stat().st_mtime >= since - 1]
+    except OSError:
+        return []
+    return sorted(found, key=lambda p: p.stat().st_mtime)
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
+
+
+def find_log(cfg: Config, job: Job) -> Path | None:
+    """The SWARM log of a job: the newest log since its start that names its terrain file."""
+    if job.log_file:
+        return Path(job.log_file)
+    if job.started is None:
+        return None
+    for path in reversed(_new_logs(cfg.gaea_path / "Data" / "Logs", "*-SWARM.txt", job.started)):
+        if f"Opening {job.terrain}" in _read(path):
+            return path
+    return None
+
+
+def parse_log(text: str) -> dict[str, Any]:
+    """Steps of a build from Swarm's log: nodes built, exports with their time, warnings, errors."""
+    nodes: dict[str, str] = {}
+    exports: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    errors: list[str] = []
+    last = ""
+    for line in text.splitlines():
+        match = STEP.match(line.strip())
+        if not match:
+            continue
+        _, level, node_id, name, rest = match.groups()
+        last = line.strip()[11:]
+        if level == "WRN" and "Skipped library" not in rest:
+            warnings.append(rest)
+        if level in ("ERR", "FTL"):
+            errors.append(rest)
+        if not node_id:
+            continue
+        if rest.startswith("Build Finished"):
+            nodes[node_id] = name
+        elif rest.startswith("Export Started"):
+            exports.append({"node": int(node_id), "name": name, "file": Path(rest[15:].strip()).name})
+        elif rest.startswith("Export Finished") and exports:
+            exports[-1]["ms"] = int(rest.rsplit("-", 1)[-1].strip() or 0)
+    return {
+        "nodes_built": [f"{k} {v}" for k, v in nodes.items()],
+        "exports": exports,
+        "warnings": warnings,
+        "errors": errors,
+        "last": last,
+    }
+
+
+def list_outputs(buildpath: Path, since: float = 0.0) -> list[Path]:
+    """Files a build wrote into its folder (any depth), without the MCP's own side files."""
+    try:
+        found = [p for p in buildpath.rglob("*") if p.is_file() and p.name not in SIDE_FILES]
+    except OSError:
+        return []
+    return sorted(p for p in found if p.suffix.lower() != ".terrain" and p.stat().st_mtime >= since - 1)
+
+
+class JobManager:
+    """A queue of Swarm builds worked off by ``max_concurrent_builds`` threads."""
+
+    def __init__(self, cfg: Config | None = None) -> None:
+        self.cfg = cfg or get_config()
+        self.jobs: dict[str, Job] = {}
+        self._queue: queue.Queue[Job] = queue.Queue()
+        self._lock = threading.Lock()
+        self._workers: list[threading.Thread] = []
+
+    # -- public --------------------------------------------------------------------------------
+    def submit(self, job: Job) -> Job:
+        cfg = self.cfg
+        terrain, buildpath = Path(job.terrain).resolve(), Path(job.buildpath).resolve()
+        if not cfg.swarm_exe.is_file():
+            raise GaeaError("swarm_missing", f"{cfg.swarm_exe} not found", "run gaea doctor")
+        if not terrain.is_file():
+            raise GaeaError("terrain_missing", f"{terrain} not found", "check the path")
+        if cfg.is_protected(buildpath):
+            raise GaeaError("path_read_only", f"{buildpath} is a read-only folder", "build into the sandbox")
+        check_resolution(job.resolution)
+        job.terrain, job.buildpath = str(terrain), str(buildpath)
+        job.created = time.time()
+        job.state = "queued"
+        with self._lock:
+            self.jobs[job.id] = job
+            self._queue.put(job)
+            self._workers = [w for w in self._workers if w.is_alive()]
+            while len(self._workers) < max(1, cfg.max_concurrent_builds):
+                worker = threading.Thread(target=self._work, name="gaea-swarm", daemon=True)
+                worker.start()
+                self._workers.append(worker)
+        return job
+
+    def cancel(self, job_id: str) -> Job:
+        job = self.get(job_id)
+        if job.state not in ACTIVE:
+            return job
+        job.cancel = True
+        if job.state == "queued":
+            job.state, job.finished, job.message = "cancelled", time.time(), "cancelled before it started"
+        elif job.pid:
+            kill_tree(job.pid)
+        return job
+
+    def get(self, job_id: str) -> Job:
+        job = self.jobs.get(job_id) or load_job(job_id, self.cfg)
+        if job is None:
+            known = ", ".join(list(self.jobs)[-8:]) or "none in this session"
+            raise GaeaError(
+                "unknown_job", f"No build job {job_id!r}", f"jobs queue lists them; recent: {known}"
+            )
+        return job
+
+    def all(self) -> list[Job]:
+        return sorted(self.jobs.values(), key=lambda j: j.created)
+
+    def wait(self, job: Job, timeout_s: float | None = None) -> Job:
+        """Block until the job has ended (tests and the blocking ``run_build``)."""
+        end = time.time() + (timeout_s or job.timeout_s + 30)
+        while job.state in ACTIVE and time.time() < end:
+            time.sleep(POLL_S / 2)
+        return job
+
+    def position(self, job: Job) -> int:
+        """How many queued jobs are ahead of this one."""
+        return sum(1 for j in self.jobs.values() if j.state == "queued" and j.created < job.created)
+
+    # -- worker --------------------------------------------------------------------------------
+    def _work(self) -> None:
+        while True:
+            try:
+                job = self._queue.get(timeout=5)
+            except queue.Empty:
+                with self._lock:
+                    if self._queue.empty():
+                        self._workers = [w for w in self._workers if w is not threading.current_thread()]
+                        return
+                continue
+            if job.state != "queued":
+                continue
+            try:
+                self._run(job)
+            except Exception as exc:  # noqa: BLE001 - a job must always end in a final state
+                log.exception("swarm job %s crashed", job.id)
+                job.state, job.message, job.finished = "failed", f"internal error: {exc!r}", time.time()
+            _save_job(job)
+
+    def _run(self, job: Job) -> None:
+        cfg = self.cfg
+        buildpath = Path(job.buildpath)
+        buildpath.mkdir(parents=True, exist_ok=True)
+        vars_file = None
+        if job.variables:
+            vars_file = buildpath / VARS_FILE
+            vars_file.write_text(json.dumps(job.variables), encoding="utf-8")
+        args = swarm_command(
+            cfg, Path(job.terrain), buildpath, job.resolution, job.seed, vars_file, job.profile, job.region
+        )
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        log.info("swarm job %s: %s", job.id, args)
+        job.started = time.time()
+        job.state = "running"
+        # No stdin/stdout/stderr arguments on purpose: see the module docstring.
+        proc = subprocess.Popen(  # noqa: S603 - list args, no shell
+            args, cwd=cfg.gaea_path, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup
+        )
+        job.pid = proc.pid
+        timed_out = False
+        try:
+            while proc.poll() is None:
+                if job.cancel:
+                    kill_tree(proc.pid)
+                    break
+                if time.time() - job.started > job.timeout_s:
+                    timed_out = True
+                    kill_tree(proc.pid)
+                    break
+                time.sleep(POLL_S)
+            proc.wait(timeout=10)
+        finally:
+            if proc.poll() is None:
+                kill_tree(proc.pid)
+        job.finished = time.time()
+        job.exit_code = proc.returncode
+        job.pid = None
+        job.outputs = [str(p) for p in list_outputs(buildpath, job.started)]
+        found = find_log(cfg, job)
+        if found:
+            job.log_file = str(found)
+            job.failure_lines = [
+                line.strip()
+                for line in _read(found).splitlines()
+                if any(mark in line.lower() for mark in FAILURE_MARKS)
+            ][:10]
+        crashes = _new_logs(cfg.gaea_path / "Data" / "Logs", "CRASH_SWARM_*.txt", job.started)
+        job.crash_log = str(crashes[-1]) if crashes else None
+        if job.cancel:
+            job.state, job.message = "cancelled", "cancelled; Swarm was stopped"
+        elif timed_out:
+            job.state, job.message = "timeout", f"stopped after {job.timeout_s:g} s"
+        elif job.exit_code != 0:
+            job.state, job.message = "failed", f"Swarm exit code {job.exit_code}"
+        elif job.crash_log or job.failure_lines:
+            job.state = "failed"
+            job.message = (job.failure_lines or ["Swarm wrote a crash log"])[0][:200]
+        elif not job.outputs:
+            job.state = "failed"
+            job.message = "Swarm exit 0 but no output files" + (
+                "" if found else " and no log (it stopped before opening the file)"
+            )
+        else:
+            job.state, job.message = "done", f"{len(job.outputs)} files"
+        log.info(
+            "swarm job %s: %s exit=%s %.1fs outputs=%d",
+            job.id,
+            job.state,
+            job.exit_code,
+            job.seconds,
+            len(job.outputs),
+        )
+
+
+def _save_job(job: Job) -> None:
+    try:
+        folder = Path(job.buildpath)
+        if folder.is_dir():
+            (folder / JOB_FILE).write_text(json.dumps(job.as_dict(), indent=1), encoding="utf-8")
+    except OSError as exc:
+        log.warning("job file not written for %s: %s", job.id, exc)
+
+
+def load_job(job_id: str, cfg: Config | None = None) -> Job | None:
+    """A finished job of an earlier session, from the ``.job.json`` in its build folder."""
+    cfg = cfg or get_config()
+    try:
+        files = sorted(cfg.sandbox_dir.glob(f"*/builds/**/{JOB_FILE}"), reverse=True)
+    except OSError:
+        return None
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if data.get("id") == job_id:
+            data.pop("seconds", None)
+            names = set(Job.__dataclass_fields__) - {"cancel"}
+            return Job(**{k: v for k, v in data.items() if k in names})
+    return None
+
+
+def job_records(cfg: Config | None = None) -> list[dict[str, Any]]:
+    """Every job record of the sandbox (``.job.json`` of each build folder), as plain dicts."""
+    cfg = cfg or get_config()
+    out = []
+    try:
+        files = sorted(cfg.sandbox_dir.glob(f"*/builds/**/{JOB_FILE}"))
+    except OSError:
+        return out
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            out.append(data)
+    return out
+
+
+def new_job_id() -> str:
+    return "j" + uuid.uuid4().hex[:6]
+
+
+_manager: JobManager | None = None
+
+
+def get_manager() -> JobManager:
+    global _manager
+    cfg = get_config()
+    if _manager is None or _manager.cfg is not cfg:
+        _manager = JobManager(cfg)
+    return _manager
+
+
+def run_build(
+    terrain: str | Path,
+    buildpath: str | Path,
+    resolution: int | None = None,
+    timeout_s: float | None = None,
+    cfg: Config | None = None,
+    seed: int | None = None,
+    variables: dict[str, Any] | None = None,
+) -> SwarmResult:
+    """Build ``terrain`` into ``buildpath`` and wait for Swarm to exit (blocking; tests and scripts)."""
+    cfg = cfg or get_config()
+    manager = JobManager(cfg)
+    job = Job(
+        id=new_job_id(),
+        terrain=str(terrain),
+        buildpath=str(buildpath),
+        resolution=resolution,
+        seed=seed,
+        variables=dict(variables or {}),
+        timeout_s=timeout_s or cfg.build_timeout_s,
+    )
+    manager.submit(job)
+    return manager.wait(job).result()

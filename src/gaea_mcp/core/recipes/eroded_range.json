@@ -1,0 +1,158 @@
+{
+ "name": "eroded_range",
+ "title": "Eroded mountain range",
+ "about": "long mountain range, heavily eroded valleys",
+ "words": [
+  "range",
+  "mountain range",
+  "ridge line",
+  "old",
+  "weathered",
+  "eroded"
+ ],
+ "based_on": "Structure - Custom Mountain Range",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 9810,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "m.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "height": {
+   "type": "float",
+   "default": 1.3,
+   "min": 0.5,
+   "max": 2.5,
+   "targets": [
+    "m.Height"
+   ],
+   "about": "MountainRange Height"
+  },
+  "scale": {
+   "type": "float",
+   "default": 0.5,
+   "min": 0.2,
+   "max": 1.2,
+   "targets": [
+    "m.Scale"
+   ],
+   "about": "MountainRange Scale"
+  },
+  "style": {
+   "type": "choice",
+   "default": "Eroded",
+   "choices": [
+    "Basic",
+    "Eroded",
+    "Stratified",
+    "Alpine"
+   ],
+   "targets": [
+    "m.Style"
+   ],
+   "about": "MountainRange Style"
+  },
+  "bulk": {
+   "type": "choice",
+   "default": "Medium",
+   "choices": [
+    "Low",
+    "Medium",
+    "High"
+   ],
+   "targets": [
+    "m.Bulk"
+   ],
+   "about": "MountainRange Bulk: mass of the range"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 40.0,
+   "min": 2.0,
+   "max": 75.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration: older, more carved"
+  },
+  "downcutting": {
+   "type": "float",
+   "default": 0.3,
+   "min": 0.0,
+   "max": 0.7,
+   "targets": [
+    "e.Downcutting"
+   ],
+   "about": "Erosion2 Downcutting: deeper gullies"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "m",
+    "type": "MountainRange"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2"
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 176,
+     "Enhance": "Equalize"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "m",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "a",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}

@@ -1,0 +1,208 @@
+"""Tool ``images``: pictures for the File node, masks, crops, converted outputs and packages.
+
+Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
+
+All work is in core/images; everything is written to today's sandbox folder (``inputs\\``,
+``packages\\``, ``converted\\`` next to a build output) under a new name.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+from mcp.server.mcpserver import MCPServer
+from pydantic import Field
+
+from ..config import get_config
+from ..core import housekeeping as hk
+from ..core import images as im
+from ..core.errors import GaeaError
+from ..core.sandbox import resolve_terrain
+from ..core.swarm import ACTIVE, get_manager
+from ..strict import make_strict
+from .common import guard, need, reply, size_lines, to_json
+from .preview import pick_output
+
+ImagesAction = Literal["prepare", "make_mask", "crop", "convert_output", "package"]
+
+
+def _made(made: im.Prepared, head: str, extra: list[str], detail: bool) -> str:
+    if detail:
+        data = {
+            "file": str(made.path),
+            "width": made.width,
+            "height": made.height,
+            "source": made.source,
+            "low": made.low,
+            "high": made.high,
+            "notes": made.notes,
+        }
+        return to_json(data)
+    lines = [f"{head}: {made.path}", *extra, *(f"note: {n}" for n in made.notes)]
+    return reply(lines + size_lines())
+
+
+def prepare(
+    image_path: str | None,
+    image_base64: str | None,
+    name: str | None,
+    kind: str,
+    size: int | None,
+    blur: float | None,
+    invert: bool,
+    fit: str,
+    normalise: bool,
+    detail: bool,
+) -> str:
+    if image_path and image_path.lower().endswith((".tif", ".tiff")) and kind == "dem":
+        made = im.prepare_dem(image_path, name, size, "crop" if fit == "pad" else fit)
+    else:
+        made = im.prepare(image_path, image_base64, name, size, blur, invert, fit, normalise, kind)
+    extra = [
+        f"{made.width}x{made.height} 16-bit grey from {made.source}, values {made.low:g}..{made.high:g}",
+        f"use: create from_heightmap image_path={made.path}",
+    ]
+    return _made(made, "prepared", extra, detail)
+
+
+def make_mask(
+    image_path: str,
+    mode: str,
+    low: float | None,
+    high: float | None,
+    feather: float,
+    invert: bool,
+    name: str | None,
+    detail: bool,
+) -> str:
+    made, cover = im.make_mask(image_path, mode, low, high, feather, invert, name)
+    unit = "deg" if mode == "slope" else "of the height"
+    span = f"{0 if low is None else low:g}..{'top' if high is None else f'{high:g}'} {unit}"
+    extra = [f"{made.width}x{made.height} {mode} mask {span}, covers {cover}%"]
+    if cover in (0.0, 100.0):
+        extra.append("warning: the mask is empty" if cover == 0.0 else "warning: the mask covers everything")
+    return _made(made, "mask", extra, detail)
+
+
+def convert_output(
+    image_path: str | None, job: str | None, output: str | None, fmt: str, size: int | None, detail: bool
+) -> str:
+    source = pick_output(job, image_path, output)[0]
+    made = im.convert(source, fmt, size)
+    weight = hk.show_size(made.path.stat().st_size)
+    extra = [f"{source.name} -> {fmt.upper()}, {made.width}x{made.height}, {weight}"]
+    return _made(made, "converted", extra, detail)
+
+
+def package(file: str | None, job: str | None, name: str | None, detail: bool) -> str:
+    cfg = get_config()
+    extra: dict[str, object] = {}
+    if job or not file:
+        manager = get_manager()
+        jobs = manager.all()
+        if not job and not jobs:
+            raise GaeaError(
+                "missing_argument", "package needs file or job", "pass a terrain name or a job id"
+            )
+        found = manager.get(job) if job else jobs[-1]
+        if found.state in ACTIVE:
+            raise GaeaError("job_not_finished", f"{found.id} is {found.state}", f"jobs status job={found.id}")
+        terrain, build = Path(found.terrain), Path(found.buildpath)
+        extra = {"job": found.id, "resolution": found.resolution}
+    else:
+        terrain = resolve_terrain(file, cfg)
+        build = hk.find_build(terrain, cfg)
+    swept = sorted(build.glob("*.terrain")) if build else []
+    terrain = swept[0] if swept else terrain
+    files = hk.build_files(build) if build and build.is_dir() else []
+    made = im.package(terrain if terrain.is_file() else None, files, build, name or terrain.stem, extra, cfg)
+    if detail:
+        return to_json({**made, "path": str(made["path"]), "build": str(build) if build else None})
+    lines = [
+        f"package: {made['path']}",
+        f"{made['files']} files, {hk.show_size(made['bytes'])}: {terrain.name}"
+        + (f" + {len(files)} outputs of {build.name}" if files else " (no finished build: terrain only)"),
+        "still writing in the background (large package)" if made["writing"] else "",
+    ]
+    return reply(lines + size_lines(cfg))
+
+
+def register(mcp: MCPServer) -> None:
+    """Register the ``images`` tool on ``mcp``."""
+
+    @mcp.tool(name="images", structured_output=False)
+    def images(
+        action: Annotated[
+            ImagesAction, Field(description="prepare | make_mask | crop | convert_output | package")
+        ],
+        image_path: Annotated[
+            str | None, Field(max_length=260, description="full path of a picture or build output")
+        ] = None,
+        image_base64: Annotated[
+            str | None, Field(max_length=im.MAX_BASE64, description="prepare: picture data instead of a path")
+        ] = None,
+        name: Annotated[str | None, Field(max_length=80, description="name of the new file")] = None,
+        kind: Annotated[
+            Literal["heightmap", "sketch", "aerial", "dem"], Field(description="prepare: what the picture is")
+        ] = "heightmap",
+        size: Annotated[
+            int | None, Field(ge=64, le=8192, description="prepare: 512|1024|2048|4096; convert: longer side")
+        ] = None,
+        blur: Annotated[
+            float | None, Field(ge=0, le=256, description="prepare: px; default: light for 8-bit sources")
+        ] = None,
+        invert: Annotated[bool, Field(description="prepare, make_mask: turn dark and bright round")] = False,
+        fit: Annotated[
+            Literal["pad", "crop", "stretch"], Field(description="prepare: how a picture becomes square")
+        ] = "pad",
+        normalise: Annotated[bool, Field(description="prepare: stretch the values to 0..1")] = False,
+        mode: Annotated[
+            Literal["height", "slope"], Field(description="make_mask: what is measured")
+        ] = "height",
+        low: Annotated[
+            float | None, Field(ge=0, le=90, description="make_mask: from (height 0..1, slope in deg)")
+        ] = None,
+        high: Annotated[float | None, Field(ge=0, le=90, description="make_mask: to")] = None,
+        feather: Annotated[float, Field(ge=0, le=90, description="make_mask: soft edge, same unit")] = 0.0,
+        box: Annotated[
+            list[float] | None,
+            Field(min_length=4, max_length=4, description="crop: [left, top, width, height] as 0..1"),
+        ] = None,
+        format: Annotated[  # noqa: A002 - the argument name the user sees
+            Literal["PNG16", "PNG8", "TIFF16", "TIFF32", "JPEG", "RAW16"],
+            Field(description="convert_output: target format"),
+        ] = "PNG16",
+        job: Annotated[
+            str | None, Field(max_length=20, description="convert_output, package: build job id")
+        ] = None,
+        output: Annotated[
+            str | None, Field(max_length=80, description="convert_output: which output of the job")
+        ] = None,
+        file: Annotated[
+            str | None, Field(max_length=260, description="package: terrain name or path")
+        ] = None,
+        detail: Annotated[bool, Field(description="JSON result")] = False,
+    ) -> str:
+        """Prepare a picture as height map, make a mask, crop, convert a build output, or zip a package."""
+
+        def work() -> str:
+            if action == "prepare":
+                return prepare(
+                    image_path, image_base64, name, kind, size, blur, invert, fit, normalise, detail
+                )
+            if action == "make_mask":
+                source = need(image_path, "image_path", action)
+                return make_mask(source, mode, low, high, feather, invert, name, detail)
+            if action == "crop":
+                made = im.crop(need(image_path, "image_path", action), need(box, "box", action), name)
+                return _made(made, "cropped", [f"{made.width}x{made.height} from {made.source}"], detail)
+            if action == "convert_output":
+                if not image_path and size is not None and size < 64:
+                    raise GaeaError("bad_size", f"size {size}", "use 64 or more")
+                return convert_output(image_path, job, output, format, size, detail)
+            return package(file, job, name, detail)
+
+        return guard("images", action, work)
+
+    make_strict(mcp, "images")

@@ -1,0 +1,131 @@
+{
+ "name": "crater_field",
+ "title": "Crater field",
+ "about": "moon-like plain covered in impact craters",
+ "words": [
+  "crater",
+  "craters",
+  "moon",
+  "lunar",
+  "impact",
+  "asteroid",
+  "alien"
+ ],
+ "based_on": "Crater - Rocky Crust",
+ "knobs": {
+  "seed": {
+   "type": "int",
+   "default": 30417,
+   "min": 1,
+   "max": 65535,
+   "targets": [
+    "f.Seed"
+   ],
+   "about": "same seed = same terrain"
+  },
+  "scale": {
+   "type": "float",
+   "default": 3.4,
+   "min": 1.0,
+   "max": 5.0,
+   "targets": [
+    "f.Scale"
+   ],
+   "about": "CraterField Scale: crater size"
+  },
+  "depth": {
+   "type": "float",
+   "default": 1.43,
+   "min": 0.3,
+   "max": 2.0,
+   "targets": [
+    "f.Depth"
+   ],
+   "about": "CraterField Depth"
+  },
+  "density": {
+   "type": "float",
+   "default": 1.03,
+   "min": 0.2,
+   "max": 2.0,
+   "targets": [
+    "f.Density"
+   ],
+   "about": "CraterField Density: how many"
+  },
+  "erosion": {
+   "type": "float",
+   "default": 4.0,
+   "min": 1.0,
+   "max": 40.0,
+   "targets": [
+    "e.Duration"
+   ],
+   "about": "Erosion2 Duration: softened rims"
+  }
+ },
+ "spec": {
+  "resolution": 1024,
+  "nodes": [
+   {
+    "id": "f",
+    "type": "CraterField"
+   },
+   {
+    "id": "e",
+    "type": "Erosion2"
+   },
+   {
+    "id": "a",
+    "type": "Autolevel"
+   },
+   {
+    "id": "t",
+    "type": "TextureBase",
+    "params": {
+     "Slope": 0.68,
+     "Scale": 0.11,
+     "Soil": 0.68,
+     "Chaos": 0.96
+    }
+   },
+   {
+    "id": "c",
+    "type": "SatMap",
+    "params": {
+     "LibraryItem": 176
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "f",
+    "to": "e"
+   },
+   {
+    "from": "e",
+    "to": "a"
+   },
+   {
+    "from": "a",
+    "to": "t"
+   },
+   {
+    "from": "t",
+    "to": "c"
+   }
+  ],
+  "exports": [
+   {
+    "node": "a",
+    "filename": "Height",
+    "format": "PNG16"
+   },
+   {
+    "node": "c",
+    "filename": "Color",
+    "format": "PNG8"
+   }
+  ]
+ }
+}
