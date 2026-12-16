@@ -8,7 +8,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .catalog import norm
+from . import formats
+from .catalog import build_resolution, norm
 from .graph import edges, exports, node_kind, reach
 from .serializer import format_float
 from .skeleton import asset, nodes
@@ -105,7 +106,7 @@ def summary(doc: dict[str, Any]) -> dict[str, Any]:
             "node": node["Id"],
             "name": node.get("Name"),
             "filename": save.get("Filename"),
-            "format": save.get("Format"),
+            "format": formats.name(save.get("Format"), formats.g3_node(node)),
             "enabled": bool(save.get("IsEnabled")),
             "ports": ports,
         }
@@ -114,7 +115,7 @@ def summary(doc: dict[str, Any]) -> dict[str, Any]:
     auto = part.get("Automation", {})
     return {
         "gaea_version": doc.get("Metadata", {}).get("Version"),
-        "resolution": part.get("BuildDefinition", {}).get("Resolution"),
+        "resolution": build_resolution(part),
         "nodes": len(table),
         "wires": len(edges(doc)),
         "types": dict(sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))),
@@ -186,8 +187,8 @@ def graph_diff(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
     ea, eb = set(edges(a)), set(edges(b))
     out += [f"+ wire {s}.{sp} -> {t}.{tp}" for s, sp, t, tp in sorted(eb - ea)]
     out += [f"- wire {s}.{sp} -> {t}.{tp}" for s, sp, t, tp in sorted(ea - eb)]
-    ra = asset(a).get("BuildDefinition", {}).get("Resolution")
-    rb = asset(b).get("BuildDefinition", {}).get("Resolution")
+    ra = build_resolution(asset(a))
+    rb = build_resolution(asset(b))
     if ra != rb:
         out.append(f"~ resolution {ra} -> {rb}")
     va, vb = asset(a)["Automation"]["Variables"], asset(b)["Automation"]["Variables"]

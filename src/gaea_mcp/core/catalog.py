@@ -1,4 +1,7 @@
-"""Node catalog from ``<GAEA_PATH>/Resources/Nodes.json`` plus an index of the shipped examples.
+"""Node catalog from Gaea's node list plus an index of the shipped examples.
+
+The node list is ``Resources/Documentation/Help.json`` in Gaea 3 and ``Resources/Nodes.json`` in Gaea 2
+(same layout); the examples are ``Resources/Examples/**`` (Gaea 3) or ``Examples`` (Gaea 2).
 
 Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
 
@@ -27,7 +30,7 @@ from .errors import GaeaError
 
 log = logging.getLogger("gaea_mcp.catalog")
 
-EXPECTED_NODE_COUNT = 182
+EXPECTED_NODE_COUNTS = {2: 182, 3: 176}  # node list size of the tested versions (2.3.0.1, 3.0.0.3000)
 NODE_TYPE_PREFIX = "QuadSpinner.Gaea.Nodes."
 
 # Nodes.json type name -> short name shown to the model.
@@ -41,6 +44,8 @@ PARAM_TYPES: dict[str, str] = {
     "Byte": "byte",
     "Color": "color",
     "List`1": "list",
+    "Guid": "guid",  # Gaea 3
+    "Dictionary`2": "dict",  # Gaea 3
 }
 SKIPPED_TYPES = {"Command"}
 
@@ -216,6 +221,26 @@ def load_terrain_lenient(path: Path) -> dict[str, Any]:
         return json.loads(_TRAILING_COMMA.sub(r"\1", text))
 
 
+def short_type(json_type: str) -> str:
+    """``QuadSpinner.Gaea.Nodes.Mountain, Gaea.Nodes`` -> ``Mountain`` (also Gaea 3's ``…V3.Fracture``)."""
+    return json_type.split(",")[0].rsplit(".", 1)[-1]
+
+
+def example_paths(folder: Path) -> list[Path]:
+    """Every ``.terrain`` under ``folder``, sub folders included (Gaea 3 sorts its examples into folders)."""
+    try:
+        return sorted(folder.rglob("*.terrain"))
+    except OSError:
+        return []
+
+
+def build_resolution(asset: dict[str, Any]) -> int | None:
+    """Build resolution: ``BuildDefinition.Sizing.Resolution`` (Gaea 3) or ``BuildDefinition.Resolution``."""
+    build = asset.get("BuildDefinition") or {}
+    sizing = build.get("Sizing")
+    return (sizing if isinstance(sizing, dict) else build).get("Resolution")
+
+
 def summarize_terrain(path: Path) -> Example:
     doc = load_terrain_lenient(path)
     asset = doc["Assets"]["$values"][0]
@@ -224,7 +249,7 @@ def summarize_terrain(path: Path) -> Example:
     for key, node in terrain.get("Nodes", {}).items():
         if not isinstance(node, dict):
             continue  # "$id"
-        kind = str(node.get("$type", "?")).split(",")[0].removeprefix(NODE_TYPE_PREFIX)
+        kind = short_type(str(node.get("$type", "?")))
         nodes.append((int(node.get("Id", key)), kind, str(node.get("Name", kind))))
 
     def count(obj: Any) -> int:
@@ -236,7 +261,7 @@ def summarize_terrain(path: Path) -> Example:
     return Example(
         name=path.stem,
         path=path,
-        resolution=(asset.get("BuildDefinition") or {}).get("Resolution"),
+        resolution=build_resolution(asset),
         nodes=tuple(nodes),
         variables=count((asset.get("Automation") or {}).get("Variables")),
         groups=count(terrain.get("Groups")),
@@ -301,9 +326,9 @@ class Catalog:
     def examples(self) -> dict[str, Example]:
         if self._examples is None:
             found: dict[str, Example] = {}
-            for path in sorted(self.examples_dir.glob("*.terrain")):
+            for path in example_paths(self.examples_dir):
                 try:
-                    found[path.stem] = summarize_terrain(path)
+                    found.setdefault(path.stem, summarize_terrain(path))
                 except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
                     log.warning("Example skipped: %s (%r)", path.name, exc)
             self._examples = found
@@ -342,9 +367,10 @@ def load_catalog(cfg: Config | None = None) -> Catalog:
             raw = json.load(fh)
     except OSError as exc:
         raise GaeaError("nodes_json_missing", f"Cannot read {cfg.nodes_json}", "run gaea doctor") from exc
-    catalog = Catalog(nodes=parse_nodes(raw), examples_dir=cfg.gaea_path / "Examples")
-    if len(catalog.nodes) != EXPECTED_NODE_COUNT:
-        log.warning("Nodes.json has %d nodes, expected %d", len(catalog.nodes), EXPECTED_NODE_COUNT)
+    catalog = Catalog(nodes=parse_nodes(raw), examples_dir=cfg.examples_dir)
+    expected = EXPECTED_NODE_COUNTS.get(cfg.major)
+    if expected and len(catalog.nodes) != expected:
+        log.warning("%s has %d nodes, expected %d", cfg.nodes_json.name, len(catalog.nodes), expected)
     return catalog
 
 

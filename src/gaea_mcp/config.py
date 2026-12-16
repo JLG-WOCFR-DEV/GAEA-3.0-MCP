@@ -8,7 +8,8 @@ Where things come from, first match wins:
   so a redirected or OneDrive Documents folder works). It holds ``workspace\\sandbox``,
   ``workspace\\projects``, ``workspace\\macros``, ``logs``, ``data`` and the optional ``config.toml``.
 - **Gaea**: ``GAEA_PATH`` (or ``GAEA_MCP_GAEA_PATH``), ``gaea_path`` in ``config.toml``, the Windows
-  uninstall entries of Gaea 2, ``%ProgramFiles%\\QuadSpinner\\Gaea 2``.
+  uninstall entries of Gaea 3 or Gaea 2, ``%ProgramFiles%\\QuadSpinner\\Gaea 3`` (then ``Gaea 2``).
+  Gaea 3 is the main target; a Gaea 2 install still works with the Gaea 2 file layout.
 - **Every other setting**: ``GAEA_MCP_<NAME>`` (for example ``GAEA_MCP_SANDBOX_DIR``), then the same name
   in lower case in ``config.toml``, then the default.
 
@@ -26,7 +27,8 @@ from pathlib import Path
 from typing import Any
 
 ENV_PREFIX = "GAEA_MCP_"
-SUPPORTED_GAEA_VERSION = "2.3.0.1"
+SUPPORTED_GAEA_VERSION = "3.0.0.3000"  # the version this port was tested with
+TESTED_GAEA_VERSIONS = ("3.0.0.3000", "2.3.0.1")  # 2.3.0.1: the upstream gaea-mcp 1.0.0 measurements
 SWARM_EXE = "Gaea.Swarm.exe"
 CONFIG_FILE = "config.toml"
 KNOWN_FOLDERS_FILE = "known_folders.json"
@@ -34,9 +36,9 @@ GAEA_NOT_FOUND_FIX = "add GAEA_PATH to the MCP config env, pointing to the folde
 
 log = logging.getLogger("gaea_mcp.config")
 
-# Confirmed from `Gaea.Swarm.exe help` and test builds.
+# Gaea 2: confirmed from `Gaea.Swarm.exe help` and test builds.
 # Long names need a double dash; only -p, -r and -v are real short names.
-SWARM_ARGS: dict[str, str] = {
+SWARM_ARGS_G2: dict[str, str] = {
     "filename": "--Filename",
     "silent": "--silent",
     "resolution": "--resolution",  # value is a string
@@ -52,6 +54,29 @@ SWARM_ARGS: dict[str, str] = {
     "safemode": "--safemode",
     "verbose": "--verbose",
 }
+
+# Gaea 3 (3.0.0.3000): from `Gaea.Swarm.exe --Help`. `--node` became `--TargetNode`, the log is replaced
+# by a JSON build report (`--Report <file>`), and `--verbose` is gone (`--DetailedDiagnostics`).
+SWARM_ARGS_G3: dict[str, str] = {
+    "filename": "--Filename",
+    "silent": "--Silent",
+    "resolution": "--Resolution",
+    "buildpath": "--BuildPath",
+    "ignorecache": "--IgnoreCache",
+    "node": "--TargetNode",
+    "seed": "--Seed",
+    "var": "-V",  # name=value, repeatable
+    "var_all": "--Va",
+    "vars_file": "--Vars",
+    "profile": "--Profile",
+    "region": "--Region",
+    "safemode": "--SafeMode",
+    "verbose": "--DetailedDiagnostics",
+    "report": "--Report",
+    "operation": "--Operation",
+    "version": "--Version",
+}
+SWARM_ARGS = SWARM_ARGS_G3  # the default; use swarm_args(cfg) for the installed Gaea
 
 
 @dataclass(frozen=True)
@@ -87,8 +112,21 @@ class Config:
         return self.swarm_exe.is_file()
 
     @property
+    def major(self) -> int:
+        """Major Gaea version of the install: 3, or 2 (Gaea 2 layout: no ``Resources/Documentation``)."""
+        return gaea_major(self)
+
+    @property
     def nodes_json(self) -> Path:
-        return self.gaea_path / "Resources" / "Nodes.json"
+        """Node list with GUI names: ``Resources/Documentation/Help.json`` (Gaea 3), else ``Nodes.json``."""
+        help_json = self.gaea_path / "Resources" / "Documentation" / "Help.json"
+        return help_json if help_json.is_file() else self.gaea_path / "Resources" / "Nodes.json"
+
+    @property
+    def examples_dir(self) -> Path:
+        """Gaea's example terrains: ``Resources/Examples`` (Gaea 3, sub folders) or ``Examples`` (Gaea 2)."""
+        g3 = self.gaea_path / "Resources" / "Examples"
+        return g3 if g3.is_dir() else self.gaea_path / "Examples"
 
     @property
     def whatsnew(self) -> Path:
@@ -225,7 +263,7 @@ def _is_gaea(folder: Path) -> bool:
 
 
 def registry_candidates() -> list[Path]:
-    """Install folders named by the Windows uninstall entries of Gaea 2 / QuadSpinner (newest name first)."""
+    """Install folders named by the Windows uninstall entries of Gaea / QuadSpinner (newest name first)."""
     try:
         import winreg
     except ImportError:
@@ -271,9 +309,9 @@ def _registry_values(key: Any, winreg: Any) -> dict[str, str]:
 
 
 def gaea_folders_of(entry: Mapping[str, str]) -> list[Path]:
-    """The folders one uninstall entry points at, when the entry is Gaea 2 (``[]`` for anything else)."""
+    """The folders one uninstall entry points at, when the entry is Gaea 2 or 3 (``[]`` for anything else)."""
     name, publisher = entry.get("name", "").lower(), entry.get("publisher", "").lower()
-    if "gaea" not in name or not ("quadspinner" in publisher or "gaea 2" in name):
+    if "gaea" not in name or not ("quadspinner" in publisher or "gaea 2" in name or "gaea 3" in name):
         return []
     out: list[Path] = []
     if entry.get("location", "").strip():
@@ -288,7 +326,14 @@ def gaea_folders_of(entry: Mapping[str, str]) -> list[Path]:
 
 def default_candidates(env: Mapping[str, str]) -> list[Path]:
     roots = [env.get(name, "") for name in ("ProgramFiles", "ProgramW6432")]
-    return list(dict.fromkeys(Path(root) / "QuadSpinner" / "Gaea 2" for root in roots if root.strip()))
+    return list(
+        dict.fromkeys(
+            Path(root) / "QuadSpinner" / name
+            for name in ("Gaea 3", "Gaea 2")
+            for root in roots
+            if root.strip()
+        )
+    )
 
 
 def find_gaea(
@@ -392,14 +437,62 @@ def ensure_dirs(cfg: Config) -> list[str]:
     return failed
 
 
-def gaea_version(cfg: Config) -> str:
-    """Gaea version from the first line of whatsnew.md (``# Gaea 2.3.0.1``)."""
+def exe_version(path: Path) -> str:
+    """The Windows file version of an executable (``3.0.0.3000``); ``""`` when it has none or off Windows."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        version = ctypes.WinDLL("version")
+        size = version.GetFileVersionInfoSizeW(str(path), None)
+        if not size:
+            return ""
+        buffer = ctypes.create_string_buffer(size)
+        if not version.GetFileVersionInfoW(str(path), 0, size, buffer):
+            return ""
+        block, length = ctypes.c_void_p(), wintypes.UINT()
+        if not version.VerQueryValueW(buffer, "\\", ctypes.byref(block), ctypes.byref(length)) or not length:
+            return ""
+        info = ctypes.cast(block, ctypes.POINTER(wintypes.DWORD * 13)).contents
+        if info[0] != 0xFEEF04BD:  # VS_FIXEDFILEINFO signature
+            return ""
+        ms, ls = info[4], info[5]  # dwFileVersionMS, dwFileVersionLS
+        return f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}"
+    except (OSError, AttributeError, ValueError) as exc:
+        log.debug("file version of %s not read: %s", path, exc)
+        return ""
+
+
+def _whatsnew_version(cfg: Config) -> str:
+    """Gaea 2 writes its version on the first line of whatsnew.md (``# Gaea 2.3.0.1``)."""
     try:
         with cfg.whatsnew.open("r", encoding="utf-8-sig", errors="replace") as fh:
             first = fh.readline().strip()
     except OSError:
-        return "unknown"
-    return first.lstrip("#").strip().removeprefix("Gaea").strip() or "unknown"
+        return ""
+    text = first.lstrip("#").strip().removeprefix("Gaea").strip()
+    parts = text.split(".")
+    return text if len(parts) >= 2 and all(p.isdigit() for p in parts) else ""
+
+
+def gaea_version(cfg: Config) -> str:
+    """Installed Gaea version: file version of Gaea.Swarm.exe, else whatsnew.md (Gaea 2), else ``unknown``."""
+    found = exe_version(cfg.swarm_exe) if cfg.swarm_exe.is_file() else ""
+    return found or _whatsnew_version(cfg) or "unknown"
+
+
+def gaea_major(cfg: Config) -> int:
+    """3 for Gaea 3, 2 for Gaea 2: from the version, else from the folder layout."""
+    version = gaea_version(cfg)
+    head = version.split(".")[0]
+    if head.isdigit() and int(head) >= 2:
+        return int(head)
+    return 3 if (cfg.gaea_path / "Resources" / "Documentation" / "Help.json").is_file() else 2
+
+
+def swarm_args(cfg: Config) -> dict[str, str]:
+    """The Swarm command-line names of the installed Gaea."""
+    return SWARM_ARGS_G2 if gaea_major(cfg) == 2 else SWARM_ARGS_G3
 
 
 _config: Config | None = None

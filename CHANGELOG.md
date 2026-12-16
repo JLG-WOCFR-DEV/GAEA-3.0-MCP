@@ -2,6 +2,31 @@
 
 gaea-mcp — created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
 
+## 2.0.0 — 2026-12-16
+
+Gaea 3 support (tested with Gaea 3.0.0.3000 Pro); Gaea 2 keeps working as before.
+
+### Gaea 3
+- Install found in `Resources/Documentation/Help.json` and `Resources/Examples` (subfolders); the
+  version is read from `Gaea.Swarm.exe`.
+- New terrains in Gaea 3's layout: nested `BuildDefinition`, `Directives`, port `DisplayName`
+  (`core/builddef.py`, `data/empty_terrain_g3.json`).
+- Swarm 3: builds run on a copy that points `Output.Destination` at the build folder (Swarm 3 ignores
+  `--BuildPath`); results from `report.txt` and the console; `--Report` (Enterprise only) not used.
+- Node data: the node classes of `Gaea.Nodes.dll` (`data/g3_node_schema.json`, from
+  `scripts/dump_g3_schema.ps1` and `scripts/compact_g3_schema.py`) confirm parameter keys, trim the
+  Gaea 2 facts to what Gaea 3 still has, and give templates for node types no example uses. Only node
+  types a Swarm build accepted are used (`scripts/check_g3_baseline.py`,
+  `data/g3_baseline_check.json`): 169 of 176 node types (80 from the examples alone).
+- Gaea 2 node types in specs and presets are rewritten (`core/g3compat.py`): SatMap, Tint, CLUTer →
+  Colorize (SatMap keeps its gradient via `LegacyIndexGuide.json`), Autolevel → Adjust, File →
+  Import, Thermal2 → Thermal, DuneSea → Sand; retired keys (Mountain `ReduceDetails`) dropped. A
+  retired node named in a tool gets `retired_node` with its replacement.
+- PNG formats: Gaea 3's `PNG64` is written for PNG16 (16-bit) and `PNG16` for PNG8 (8-bit RGB)
+  (`core/formats.py`); Gaea 3.0 reads the PNG values by bits per pixel.
+- Parameters of type GUID (Colorize `CLUT`) can be set.
+- Tests for the Gaea 3 layout, rewrites, node classes, formats and Swarm 3's report (48 tests).
+
 ## 1.0.0 — 2026-12-09
 
 First public release.

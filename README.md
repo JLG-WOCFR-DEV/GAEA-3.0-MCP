@@ -1,6 +1,6 @@
 # gaea-mcp
 
-An MCP server that lets Claude create, edit and build **QuadSpinner Gaea 2** terrains for you.
+An MCP server that lets Claude create, edit and build **QuadSpinner Gaea 3** (and Gaea 2) terrains for you.
 
 Claude plans a terrain as a small graph, the server writes a `.terrain` file Gaea accepts, builds it
 headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at the result and iterate.
@@ -19,14 +19,15 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 1.0.0** ([changelog](CHANGELOG.md)) · MIT
+**Version 2.0.0** ([changelog](CHANGELOG.md)) · MIT
 
-Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
+Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com. Gaea 3 port: JLG-WOCFR-DEV
+([fork](https://github.com/JLG-WOCFR-DEV/gaea-mcp)); see [Gaea 3](#gaea-3) below.
 
 ## Requirements
 
 - Windows 10 or 11
-- A licensed **Gaea 2** install (tested with 2.3.0.1)
+- A licensed **Gaea 3** install (tested with 3.0.0.3000 Pro) or **Gaea 2** (tested with 2.3.0.1)
 - **Claude Desktop** and/or **Claude Code**
 - Internet on the first start (uv downloads Python and the dependencies once)
 
@@ -89,7 +90,7 @@ Put this in the file (also in [`examples/claude_desktop_config.json`](examples/c
       "command": "uv",
       "args": ["--directory", "D:\\Tools\\gaea-mcp", "run", "gaea-mcp"],
       "env": {
-        "GAEA_PATH": "C:\\Program Files\\QuadSpinner\\Gaea 2",
+        "GAEA_PATH": "C:\\Program Files\\QuadSpinner\\Gaea 3",
         "GAEA_MCP_HOME": "D:\\GaeaMCP"
       }
     }
@@ -137,7 +138,7 @@ It should say **PASS**. If it says "setting up", wait a moment and ask again.
   ```powershell
   claude mcp add gaea-mcp -- uv --directory "D:\Tools\gaea-mcp" run gaea-mcp
   ```
-  Add `--env GAEA_PATH="C:\Program Files\QuadSpinner\Gaea 2"` before the `--` if Gaea is not found.
+  Add `--env GAEA_PATH="C:\Program Files\QuadSpinner\Gaea 3"` before the `--` if Gaea is not found.
 - **Per project:** save [`examples/claude_code.mcp.json`](examples/claude_code.mcp.json) as `.mcp.json`
   in your project folder.
 
@@ -145,7 +146,7 @@ It should say **PASS**. If it says "setting up", wait a moment and ask again.
 as the entry instead:
 
 ```json
-{ "command": "uvx", "args": ["--from", "git+https://github.com/ThilothamanViswesvaran/gaea-mcp", "gaea-mcp"] }
+{ "command": "uvx", "args": ["--from", "git+https://github.com/JLG-WOCFR-DEV/gaea-mcp", "gaea-mcp"] }
 ```
 
 ## First prompts to try
@@ -201,7 +202,7 @@ Nothing needs to be configured. What the server uses, and how to change it:
 
 | What | Default | Change it with |
 |---|---|---|
-| Gaea folder | `GAEA_PATH`, else the Windows uninstall entry of Gaea 2, else `%ProgramFiles%\QuadSpinner\Gaea 2` | `GAEA_PATH` |
+| Gaea folder | `GAEA_PATH`, else the Windows uninstall entry of Gaea 3 or Gaea 2, else `%ProgramFiles%\QuadSpinner\Gaea 3` (then `Gaea 2`) | `GAEA_PATH` |
 | Data folder | `<Documents>\gaea-mcp` (your real Documents folder, OneDrive included) | `GAEA_MCP_HOME` |
 | Sandbox | `<data folder>\workspace\sandbox` | `GAEA_MCP_SANDBOX_DIR` |
 | Projects | `<data folder>\workspace\projects` | `GAEA_MCP_PROMOTE_DIRS` (several, separated by `;`) |
@@ -214,7 +215,7 @@ without the `GAEA_MCP_` prefix, into an optional `config.toml` in the data folde
 override the file:
 
 ```toml
-gaea_path = "D:\\Apps\\Gaea 2"
+gaea_path = "H:\\Softwares\\Gaea 3"
 promote_dirs = ["D:\\Terrains\\projects"]
 build_timeout_s = 1800
 ```
@@ -271,9 +272,35 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 There are also two MCP prompts, `terrain-from-text` and `terrain-from-image`, and the resources
 `gaea://node/{name}` and `gaea://example/{name}`.
 
+## Gaea 3
+
+The server works with the Gaea it finds: a Gaea 3 install gets Gaea 3 files, a Gaea 2 install Gaea 2 files.
+What changes with Gaea 3 (3.0.0.3000 Pro, every point below checked with test builds):
+
+- **File format.** New terrains use Gaea 3's layout: the nested `BuildDefinition` (`Sizing`, `Tiles`,
+  `Output`…), `Directives` on every node, `DisplayName` on ports. Build settings keep their Gaea 2 names
+  in the tools (`Resolution`, `NumberOfTiles`…) and are written where Gaea 3 keeps them.
+- **Node data.** Gaea 3's examples use only 80 of its 176 node types. The rest comes from two sources,
+  each kept only for the node types a Gaea 3 Swarm build accepted (`scripts/check_g3_baseline.py`):
+  the Gaea 2 facts shipped with the server, trimmed to the keys and ports of the Gaea 3 node class; and
+  the node classes of `Gaea.Nodes.dll` (`data/g3_node_schema.json`, made by
+  `scripts/dump_g3_schema.ps1`), which also confirm about 500 parameter keys no example saves.
+  Result: **169 of 176 node types**.
+- **Gaea 2 nodes in specs and presets** are rewritten (`core/g3compat.py`, reported as warnings):
+  SatMap → Colorize (SatMaps, the same gradient through Gaea's `LegacyIndexGuide.json`), Tint / CLUTer
+  → Colorize, Autolevel → Adjust, File → Import, Thermal2 → Thermal, DuneSea → Sand. Gaea 2 keys a
+  Gaea 3 node lost (Mountain `ReduceDetails`) are dropped. All 10 presets build on Gaea 3.
+- **PNG formats.** Gaea 3.0's Swarm names PNG formats by bits per pixel: `PNG8` writes an 8-bit palette,
+  `PNG16` 8-bit RGB, `PNG64` 16 bits per channel. The tools keep the usual names (PNG16 = 16-bit height
+  map, PNG8 = 8-bit mask or colour) and write the Gaea 3 value into the file.
+- **Swarm 3** ignores `--BuildPath` and writes to the file's `Output.Destination`: each build runs on a
+  copy of the terrain (`.build.terrain` in the build folder) that points there. `--Report` needs Gaea
+  Enterprise and is not used; the `report.txt` every build writes, and Swarm's console (`swarm.txt`),
+  give the result, the nodes built and the failures.
+
 ## Compatibility
 
-Tested on Gaea 2.3.0.1 (Enterprise). Other Gaea 2.x versions untested — node data is rebuilt
+Tested on Gaea 3.0.0.3000 (Pro) and Gaea 2.3.0.1 (Enterprise). Other versions untested — node data is rebuilt
 automatically when the Gaea version changes; check with the gaea tool's doctor action. Gaea 1.x not
 supported. Community edition untested (may limit command-line builds). Tested with Claude Code and
 Claude Desktop over stdio; other MCP clients untested.
@@ -282,7 +309,11 @@ Python 3.11 or newer (uv installs it for you).
 
 ## Known limits
 
-- **Object, TileInput and MacroPort are not supported**: no Gaea-saved sample exists to learn them from.
+- **Gaea 3: 7 of 176 node types have no template**: Flow and Math (their class in `Gaea.Nodes.dll` has
+  another name), CutNoise, FileSequence, Pond, SpectralEmbedder and TextureBaker (a Swarm build of the
+  node fed by a Mountain fails). Macro and MacroName are not built either. Save a terrain that uses one
+  from Gaea into `<data folder>\data\captures` to teach it.
+  **Gaea 2: Object, TileInput and MacroPort are not supported**: no Gaea-saved sample exists to learn them from.
   To teach the server another node type, save a terrain that contains it from Gaea into
   `<data folder>\data\captures` and restart.
 - **Some nodes are non-repeatable**: Crumble, Dusting, Erosion, FlowMap, Halftone, Outcrops, Scree,

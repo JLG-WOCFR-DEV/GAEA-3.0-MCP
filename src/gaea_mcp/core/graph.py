@@ -27,11 +27,12 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from ..config import Config
-from .catalog import norm
+from . import formats
+from .catalog import build_resolution, norm
 from .errors import GaeaError
 from .params import ParamInfo, coerce, node_rank, param_info
 from .serializer import f32
-from .skeleton import asset, new_terrain, nodes
+from .skeleton import asset, is_gaea3, new_terrain, nodes
 from .templates import NodeTemplate, Templates
 
 FIRST_NODE_ID = 101
@@ -136,6 +137,12 @@ def lookup_template(templates: Templates | Mapping[str, NodeTemplate], name: str
     table = templates.nodes if isinstance(templates, Templates) else templates
     found = table.get(name) or next((t for n, t in table.items() if norm(n) == norm(name)), None)
     if found is None:
+        from .g3compat import replacement
+
+        meta = templates.meta if isinstance(templates, Templates) else {}
+        instead = replacement(name)
+        if instead and str(meta.get("gaea_version", "")).startswith("3"):
+            raise GaeaError("retired_node", f"Gaea 3 has no {name} node", f"use {instead}")
         low = {n.lower(): n for n in table}
         close = [low[c] for c in difflib.get_close_matches(name.lower(), list(low), n=5, cutoff=0.3)]
         raise GaeaError(
@@ -186,15 +193,26 @@ def add_node(
         if right is None
         else {"X": f32(right.get("X", 0.0) + X_STEP), "Y": right.get("Y", ORIGIN[1])}
     )
+    if is_gaea3(doc):
+        node["Directives"] = []  # Gaea 3 writes an empty plain list on every node
     node["Ports"] = {
         "$values": [
-            {"Name": port, "Type": kind, "IsExporting": True, "Parent": node} for port, kind in template.ports
+            new_port(node, port, kind, template.port_display.get(port)) for port, kind in template.ports
         ]
     }
     node["Modifiers"] = {"$values": []}
     sort_node(node, template)
     table[str(node_id)] = node
     return node
+
+
+def new_port(node: dict[str, Any], name: str, kind: str, display: str | None = None) -> dict[str, Any]:
+    """A port as Gaea saves a fresh one; Gaea 3 nodes (with ``Directives``) also get ``DisplayName``."""
+    port: dict[str, Any] = {"Name": name}
+    if "Directives" in node:
+        port["DisplayName"] = display or name
+    port.update(Type=kind, IsExporting=True, Parent=node)
+    return port
 
 
 def sort_node(node: dict[str, Any], template: NodeTemplate) -> None:
@@ -245,7 +263,7 @@ def _grow_combine(node: dict[str, Any], port: str) -> None:
     have = {p["Name"] for p in ports}
     for index in range(3, int(wanted) + 1):
         if f"Input{index}" not in have:
-            ports.append({"Name": f"Input{index}", "Type": "In", "IsExporting": True, "Parent": node})
+            ports.append(new_port(node, f"Input{index}", "In"))
     node["PortCount"] = max(int(node.get("PortCount", 2)), int(wanted))
 
 
@@ -276,7 +294,7 @@ def _grow_mixer(node: dict[str, Any], layers: int) -> None:
     ports = node["Ports"]["$values"]
     for index in range(mixer_layers(node) + 1, layers + 1):
         for name, kind in ((f"Layer{index}", "In"), (f"Mask{index}", "In"), (f"MaskOut{index}", "Out")):
-            ports.append({"Name": name, "Type": kind, "IsExporting": True, "Parent": node})
+            ports.append(new_port(node, name, kind))
         layer = node[f"Layer{index}"]
         if "Color" not in layer:
             red, green, blue = MIXER_COLORS[index - 1]
@@ -342,7 +360,7 @@ def grow_port(node: dict[str, Any], port: str, mask: bool = False) -> None:
     ports = node["Ports"]["$values"]
     if mask and port.lower() == "mask" and kind != "Mixer" and all(p["Name"] != "Mask" for p in ports):
         if any(p["Type"].startswith("PrimaryIn") for p in ports):
-            ports.append({"Name": "Mask", "Type": "In", "IsExporting": True, "Parent": node})
+            ports.append(new_port(node, "Mask", "In"))
 
 
 def connect(
@@ -381,7 +399,7 @@ def mark_export(
     node["SaveDefinition"] = {
         "Node": node_id,
         "Filename": filename or node["Name"],
-        "Format": fmt,
+        "Format": formats.stored(doc, fmt),
         "IsEnabled": True,
         "DisabledInProfiles": {"$values": []},
     }
@@ -761,7 +779,8 @@ def from_spec(
     With ``seed`` every node seed the spec does not set is drawn from ``random.Random(seed)`` in node
     order, so the same spec and seed give the same file (presets).
     """
-    from . import features  # features builds on this module
+    from ..config import get_config
+    from . import features, g3compat  # features builds on this module
 
     extra = set(spec) - SPEC_KEYS
     if extra:
@@ -769,6 +788,11 @@ def from_spec(
     notes = warnings if warnings is not None else []
     rng = random.Random(seed) if seed is not None else None
     doc = new_terrain(cfg)
+    if is_gaea3(doc):  # retired Gaea 2 node types -> their Gaea 3 replacements
+        table = templates.nodes if isinstance(templates, Templates) else templates
+        color_dir = (cfg or get_config()).gaea_path / "Resources" / "Color"
+        spec, rewritten = g3compat.rewrite_spec(spec, table, color_dir)
+        notes += rewritten
     ids: dict[str, int] = {}
     kinds: dict[str, NodeTemplate] = {}
 
@@ -916,7 +940,7 @@ def to_spec(
     if skipped:
         notes.append("parameters not kept (not settable): " + ", ".join(sorted(set(skipped))[:8]))
     spec: dict[str, Any] = {"name": name, "nodes": spec_nodes}
-    resolution = part.get("BuildDefinition", {}).get("Resolution")
+    resolution = build_resolution(part)
     if resolution:
         spec["resolution"] = int(resolution)
     spec["edges"] = []
@@ -935,7 +959,8 @@ def to_spec(
     for node, save, ports in exports(doc):
         if not ports:
             continue
-        mark = {"node": key[node["Id"]], "ports": ports, "format": save.get("Format", "EXR")}
+        fmt = formats.name(save.get("Format", "EXR"), formats.g3_node(node))
+        mark = {"node": key[node["Id"]], "ports": ports, "format": fmt}
         if save.get("Filename"):
             mark["filename"] = save["Filename"]
         if node.get("RenderIntentOverride"):

@@ -24,6 +24,7 @@ from mcp.server.mcpserver import Context, Elicit, MCPServer, Resolve
 from pydantic import BaseModel, Field
 
 from ..config import get_config
+from ..core import builddef as bd
 from ..core import graph as g
 from ..core import views
 from ..core.errors import GaeaError, fix_for
@@ -50,7 +51,7 @@ BuildAction = Literal["start", "variations", "sweep", "region"]
 JobsAction = Literal["status", "cancel", "queue", "outputs", "report", "estimate"]
 STARTUP_S = 1.5  # Swarm's start and licence check: the part of a build that does not grow with its size
 BYTES_PER_PIXEL = {  # upper bounds per exported file; EXR is exact (Gaea writes it uncompressed)
-    "EXR": 4, "PNG16": 2, "PNG8": 3, "TIFF8": 3, "TIFF16": 2, "TIFF32": 4, "UshortRaw": 2,
+    "EXR": 4, "PNG16": 3, "PNG64": 6, "PNG8": 3, "TIFF8": 3, "TIFF16": 2, "TIFF32": 4, "UshortRaw": 2,
     "UshortRaw16": 2, "FloatRaw": 4, "FloatRaw32": 4, "JPEG": 3,
 }  # fmt: skip
 
@@ -78,7 +79,7 @@ def _region(doc: dict[str, Any], name: str | None) -> dict[str, Any]:
 def _region_question(file: str, region: str | None) -> str:
     path, doc = open_terrain(file, get_config())
     found = _region(doc, region)
-    own = asset(doc)["BuildDefinition"]["Resolution"]
+    own = bd.resolution(doc)
     return (
         f"Build region {found['Name']!r} of {path.name}?\n"
         f"{found['Size']} px output from a {own} px terrain: a heavy build."
@@ -91,7 +92,7 @@ def _big_question(
     """The question before a build at ``CONFIRM_FROM`` px or more; None for a smaller one."""
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
-    own = asset(doc)["BuildDefinition"]["Resolution"]
+    own = bd.resolution(doc)
     if profile:
         wanted = asset(doc).get("BuildProfiles", {}).get(profile, {}).get("Resolution", 0)
     elif resolution is None:
@@ -162,7 +163,7 @@ def start_builds(
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
     notes = [i.message for i in check(doc, cfg, for_build=True) if i.code == "unverified_param"]
-    own = asset(doc)["BuildDefinition"]["Resolution"]
+    own = bd.resolution(doc)
     swarm_resolution: int | None  # what goes to --resolution; None = Swarm takes it from the file
     what = ""
     if action == "region":
@@ -328,7 +329,7 @@ def estimate(file: str | None, resolution: int | None, detail: bool) -> str:
     """
     cfg = get_config()
     path, doc = open_terrain(need(file, "file", "estimate"), cfg)
-    own = asset(doc)["BuildDefinition"]["Resolution"]
+    own = bd.resolution(doc)
     resolution = resolution or own
     check_resolution(resolution)
     base = split_version(path.stem)[0]

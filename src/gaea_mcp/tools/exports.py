@@ -20,8 +20,8 @@ from pydantic import Field
 
 from ..config import get_config
 from ..core import features as ft
+from ..core import formats, views
 from ..core import graph as g
-from ..core import views
 from ..core.errors import GaeaError
 from ..core.sandbox import check_write_folder, split_version
 from ..core.skeleton import nodes
@@ -32,11 +32,12 @@ from .common import guard, need, open_terrain, reply, save, to_json
 ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset"]
 Preset = Literal["unreal", "unity", "blender", "houdini"]
 Intent = Literal["Heightfield", "Mask", "Color"]
-# File extensions Swarm 2.3.0.1 wrote in test builds; other formats are shown by name only.
+# File extensions Swarm 2.3.0.1 and 3.0.0.3000 wrote in test builds; other formats are shown by name only.
 EXTENSIONS = {
     "EXR": "exr",
     "PNG8": "png",
     "PNG16": "png",
+    "PNG64": "png",  # Gaea 3: 16 bits per channel
     "TIFF16": "tif",
     "UshortRaw": "raw",
     "UshortRaw16": "r16",
@@ -55,7 +56,22 @@ PRESET_NOTES = {
     "blender": "use the height EXR as displacement (Non-Color)",
     "houdini": "read the EXRs with HeightField File",
 }
-COLOR_NODES = ("CLUTer", "ColorErosion", "RGBMerge", "SatMap", "SuperColor", "Synth", "Tint", "WaterColor")
+# Gaea 2 colour nodes, plus Gaea 3's Colorize (replaces SatMap, Tint, CLUTer, SuperColor, Synth)
+COLOR_NODES = (
+    "CLUTer",
+    "ColorErosion",
+    "Colorize",
+    "Mixer",
+    "RGB",
+    "RGBMerge",
+    "Render",
+    "SatMap",
+    "SuperColor",
+    "Synth",
+    "Tint",
+    "WaterColor",
+    "Weathering",
+)
 COLOR_FORMATS = ("PNG8", "JPEG", "TIFF8")
 BAD_FILE_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -79,7 +95,8 @@ def _kind(node: dict[str, Any]) -> str:
     )
     if intent:
         return intent
-    if g.node_kind(node) in COLOR_NODES or node.get("SaveDefinition", {}).get("Format") in COLOR_FORMATS:
+    fmt = formats.name(node.get("SaveDefinition", {}).get("Format"), formats.g3_node(node))
+    if g.node_kind(node) in COLOR_NODES or fmt in COLOR_FORMATS:
         return "color"
     primary = [p["Name"] for p in _outs(node) if p["Type"].startswith("Primary")]
     return "height" if set(primary) & set(_exported(node)) or _is_export_node(node) else "mask"
@@ -97,7 +114,8 @@ def _files(node: dict[str, Any]) -> str:
 def _line(node: dict[str, Any]) -> str:
     save_def = node["SaveDefinition"]
     off = "" if save_def.get("IsEnabled") else " (off)"
-    return f"{views.label(node)}: {_files(node)} [{save_def.get('Format')}, {_kind(node)}]{off}"
+    fmt = formats.name(save_def.get("Format"), formats.g3_node(node))
+    return f"{views.label(node)}: {_files(node)} [{fmt}, {_kind(node)}]{off}"
 
 
 def _custom(doc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -113,7 +131,7 @@ def list_exports(doc: dict[str, Any], detail: bool) -> str:
                 "node": n["Id"],
                 "name": n["Name"],
                 "filename": n["SaveDefinition"]["Filename"],
-                "format": n["SaveDefinition"].get("Format"),
+                "format": formats.name(n["SaveDefinition"].get("Format"), formats.g3_node(n)),
                 "ports": _exported(n),
                 "kind": _kind(n),
                 "enabled": bool(n["SaveDefinition"].get("IsEnabled")),
@@ -147,7 +165,8 @@ def _set_format(doc: dict[str, Any], node: dict[str, Any], fmt: str) -> None:
     if _is_export_node(node):
         node.pop("Format", None)
         if fmt != "EXR":
-            g.set_params(node, g.lookup_template(get_templates(), "Export"), {"Format": fmt})
+            native = formats.stored(doc, fmt)
+            g.set_params(node, g.lookup_template(get_templates(), "Export"), {"Format": native})
 
 
 def _filename(doc: dict[str, Any], wanted: str | None, default: str, node_id: int) -> str:
@@ -275,7 +294,7 @@ def _apply_preset(doc: dict[str, Any], preset: str) -> list[str]:
         lines.append(f"nothing was marked: marked the {len(ends)} end nodes of the graph")
     for node in marked:
         kind = _kind(node)  # before the format changes: an 8-bit format is one of the signs of a colour map
-        before = node["SaveDefinition"].get("Format")
+        before = formats.name(node["SaveDefinition"].get("Format"), formats.g3_node(node))
         _set_format(doc, node, formats[kind])
         change = formats[kind] if before == formats[kind] else f"{before} -> {formats[kind]}"
         lines.append(f"{views.label(node)}: {kind}, {change}, {_files(node)}")

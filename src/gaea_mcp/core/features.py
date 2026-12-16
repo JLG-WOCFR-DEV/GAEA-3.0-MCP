@@ -13,10 +13,13 @@ Rules that hold for all of them (seen in the captures):
 
 from __future__ import annotations
 
+import copy
 import random
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from . import builddef as bd
+from . import formats
 from .errors import GaeaError
 from .graph import _reorder, add_node, connect, find_port, get_node, set_param
 from .serializer import f32
@@ -170,7 +173,7 @@ def set_export_format(doc: dict[str, Any], node_id: int, fmt: str) -> None:
         raise GaeaError("not_marked", f"Node {node_id} has no export mark", "mark it for export first")
     if fmt not in EXPORT_FORMATS:
         raise GaeaError("bad_format", f"Unknown export format {fmt!r}", "use: " + ", ".join(EXPORT_FORMATS))
-    save["Format"] = fmt
+    save["Format"] = formats.stored(doc, fmt)
 
 
 def export_node(
@@ -207,7 +210,7 @@ def export_node(
     node["SaveDefinition"] = {
         "Node": node_id,
         "Filename": filename or node["Name"],
-        "Format": fmt,
+        "Format": formats.stored(doc, fmt),
         "IsEnabled": True,
         "DisabledInProfiles": {"$values": []},
     }
@@ -529,13 +532,14 @@ def set_resolution(doc: dict[str, Any], resolution: int) -> None:
         )
     build = asset(doc)["BuildDefinition"]
     tile = min(1024, resolution // 2)
-    build.update(
+    bd.put(
+        build,
         Resolution=resolution,
         BucketResolution=resolution,
         TileResolution=tile,
         NumberOfTiles=resolution // tile,
     )
-    if "PostBuildScript" not in build:
+    if not bd.nested(build) and "PostBuildScript" not in build:  # Gaea 2 only (captures 12a, 08)
         items = list(build.items())
         cut = next((i for i, (k, _) in enumerate(items) if k in ("ColorSpace", "OpenFolder")), len(items))
         items.insert(cut, ("PostBuildScript", ""))
@@ -554,21 +558,21 @@ def set_tiles(doc: dict[str, Any], tiles: int) -> None:
     tiles x tile resolution = resolution holds in all of them and is kept here.
     """
     build = asset(doc)["BuildDefinition"]
-    resolution = build["Resolution"]
+    resolution = bd.get(build, "Resolution")
     if tiles < 1 or tiles & (tiles - 1) or resolution // tiles < MIN_TILE:
         raise GaeaError(
             "bad_tiles",
             f"{tiles} tiles do not fit {resolution} px",
             f"use a power of two up to {resolution // MIN_TILE}",
         )
-    build.update(TileResolution=resolution // tiles, NumberOfTiles=tiles)
+    bd.put(build, TileResolution=resolution // tiles, NumberOfTiles=tiles)
 
 
 def set_organize(doc: dict[str, Any], value: str) -> None:
     """``OrganizeFiles``: ``NodeSubFolder`` is in every saved file; Swarm also loads ``None``."""
     if value not in ORGANIZE_FILES:
         raise GaeaError("bad_organisation", f"Unknown value {value!r}", "use: " + ", ".join(ORGANIZE_FILES))
-    asset(doc)["BuildDefinition"]["OrganizeFiles"] = value
+    bd.put(asset(doc)["BuildDefinition"], OrganizeFiles=value)
 
 
 def save_profile(doc: dict[str, Any], name: str) -> bool:
@@ -577,7 +581,7 @@ def save_profile(doc: dict[str, Any], name: str) -> bool:
     if not name:
         raise GaeaError("bad_profile_name", "A profile name cannot be empty", "pass a name")
     existed = name in profiles
-    profiles[name] = dict(asset(doc)["BuildDefinition"])
+    profiles[name] = copy.deepcopy(asset(doc)["BuildDefinition"])
     return existed
 
 
@@ -590,7 +594,7 @@ def apply_profile(doc: dict[str, Any], name: str) -> None:
         )
     build = asset(doc)["BuildDefinition"]
     build.clear()
-    build.update(profiles[name])
+    build.update(copy.deepcopy(profiles[name]))
 
 
 def next_region_name(doc: dict[str, Any]) -> str:
@@ -616,12 +620,13 @@ def remove_region(doc: dict[str, Any], name: str) -> None:
 def add_profile(doc: dict[str, Any], name: str) -> None:
     """Save the current build settings as a profile. Capture 08_profile.
 
-    ``BuildProfiles["<name>"]`` is a copy of ``BuildDefinition`` (same keys, same order).
+    ``BuildProfiles["<name>"]`` is a copy of ``BuildDefinition`` (same keys, same order). Gaea 3: the
+    same copy of the nested settings (no Gaea 3 file with a profile was available to confirm it).
     """
     profiles = asset(doc).setdefault("BuildProfiles", {})
     if not name or name in profiles:
         raise GaeaError("bad_profile_name", f"Profile name {name!r} is empty or already used", "rename it")
-    profiles[name] = dict(asset(doc)["BuildDefinition"])
+    profiles[name] = copy.deepcopy(asset(doc)["BuildDefinition"])
 
 
 def add_region(
@@ -641,7 +646,7 @@ def add_region(
     "2048 (0.25)"); how the two follow from each other is not known from one capture, so both are
     arguments. Gaea's GUI only offers regions from 4096 up.
     """
-    resolution = asset(doc)["BuildDefinition"]["Resolution"]
+    resolution = bd.resolution(doc)
     if resolution < MIN_REGION_RESOLUTION:
         raise GaeaError(
             "resolution_too_low", f"Regions need {MIN_REGION_RESOLUTION} or more", "raise it first"

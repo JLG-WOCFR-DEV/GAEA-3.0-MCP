@@ -12,7 +12,7 @@ import sys
 
 from . import __version__
 
-USAGE = """gaea-mcp {version}: MCP server for QuadSpinner Gaea 2
+USAGE = """gaea-mcp {version}: MCP server for QuadSpinner Gaea 3 (and Gaea 2)
 
   gaea-mcp             run the MCP server over stdio (what an MCP client starts)
   gaea-mcp doctor      check the Gaea install, the data folder and the first-run setup
@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if sys.platform != "win32":
         sys.stderr.write(
-            "gaea-mcp runs on Windows only: QuadSpinner Gaea 2 is a Windows program "
+            "gaea-mcp runs on Windows only: QuadSpinner Gaea is a Windows program "
             f"(this is {sys.platform}).\n"
         )
         return 1

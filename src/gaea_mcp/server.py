@@ -20,7 +20,7 @@ from pydantic import Field
 from . import __author__, __contact__, __version__, prompts, setup
 from .config import (
     GAEA_NOT_FOUND_FIX,
-    SUPPORTED_GAEA_VERSION,
+    TESTED_GAEA_VERSIONS,
     Config,
     ensure_dirs,
     gaea_version,
@@ -50,8 +50,8 @@ for _line in _not_made:
 
 mcp = MCPServer(
     "gaea-mcp",
-    title="Gaea 2 MCP",
-    description=f"MCP server for QuadSpinner Gaea 2. Author: {__author__} <{__contact__}>",
+    title="Gaea MCP",
+    description=f"MCP server for QuadSpinner Gaea 3 (and Gaea 2). Author: {__author__} <{__contact__}>",
     version=__version__,
     log_level=get_config().log_level.upper(),  # type: ignore[arg-type]
 )
@@ -75,12 +75,16 @@ def _writable(folder: Path) -> bool:
 
 
 def _swarm_help(cfg: Config) -> tuple[bool, str]:
-    """Run ``Gaea.Swarm.exe help``; returns (ok, short note)."""
+    """Run Swarm's help (``help`` in Gaea 2, ``--Help`` in Gaea 3); returns (ok, short note).
+
+    Gaea 3's Swarm prints its usage and exits 2 (also for ``--Version``); Gaea 2's exits 0.
+    """
     if not cfg.swarm_exe.is_file():
         return False, "Gaea.Swarm.exe not found"
+    g3 = cfg.major >= 3
     try:
         proc = subprocess.run(  # noqa: S603 - list args, no shell
-            [str(cfg.swarm_exe), "help"],
+            [str(cfg.swarm_exe), "--Help" if g3 else "help"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -94,7 +98,10 @@ def _swarm_help(cfg: Config) -> tuple[bool, str]:
     except OSError as exc:
         return False, str(exc)
     text = proc.stdout.decode("utf-8", errors="replace")
-    ok = proc.returncode == 0 and "--buildpath" in text
+    if g3:
+        ok = proc.returncode in (0, 2) and "--Filename" in text and "--Resolution" in text
+    else:
+        ok = proc.returncode == 0 and "--buildpath" in text
     return ok, f"exit {proc.returncode}" if ok else f"exit {proc.returncode}, unexpected output"
 
 
@@ -113,7 +120,7 @@ def _info(cfg: Config) -> list[str]:
         f"gaea-mcp {__version__} | MCP spec {LATEST_PROTOCOL_VERSION} | stdio",
         f"Author: {__author__} <{__contact__}>",
         _gaea_line(cfg),
-        f"Gaea version: {gaea_version(cfg)} (tested: {SUPPORTED_GAEA_VERSION})",
+        f"Gaea version: {gaea_version(cfg)} (tested: {', '.join(TESTED_GAEA_VERSIONS)})",
         f"Data folder: {cfg.home} [{_mark(cfg.home.is_dir())}]",
         f"Sandbox: {cfg.sandbox_dir} [{_mark(cfg.sandbox_dir.is_dir())}]",
         f"Projects: {'; '.join(str(p) for p in cfg.promote_dirs)}",
@@ -124,12 +131,12 @@ def _info(cfg: Config) -> list[str]:
 
 
 def _version_guard(version: str) -> list[str]:
-    """Everything in this server was measured on one Gaea version; say so on another."""
-    if version == SUPPORTED_GAEA_VERSION:
-        return [f"[ok] Gaea version {version} (the tested one)"]
+    """Everything in this server was measured on given Gaea versions; say so on another."""
+    if version in TESTED_GAEA_VERSIONS:
+        return [f"[ok] Gaea version {version} (a tested one)"]
     return [
-        f"[WARN] Gaea version {version} is not the tested {SUPPORTED_GAEA_VERSION}: untested, results may "
-        "differ (the node data was rebuilt for it)"
+        f"[WARN] Gaea version {version} is not a tested one ({', '.join(TESTED_GAEA_VERSIONS)}): untested, "
+        "results may differ (the node data was rebuilt for it)"
     ]
 
 
@@ -141,7 +148,7 @@ def _doctor(cfg: Config) -> list[str]:
     checks: list[tuple[bool, str]] = [
         (cfg.gaea_found, _gaea_line(cfg)),
         (cfg.gaea_exe.is_file(), "Gaea.exe present (files open_in_gaea)"),
-        (cfg.nodes_json.is_file(), "Resources/Nodes.json present"),
+        (cfg.nodes_json.is_file(), f"Node list present ({cfg.nodes_json.name})"),
         (swarm_ok, f"Swarm help runs ({swarm_note})"),
         (setup_ok, setup_note),
         (_writable(cfg.log_dir), f"Logs writable: {cfg.log_dir}"),

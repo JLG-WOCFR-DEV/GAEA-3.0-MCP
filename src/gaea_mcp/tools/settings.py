@@ -18,6 +18,7 @@ from mcp.server.mcpserver import Context, Elicit, MCPServer, Resolve
 from pydantic import Field
 
 from ..config import get_config
+from ..core import builddef as bd
 from ..core import features as ft
 from ..core import views
 from ..core.errors import GaeaError
@@ -50,8 +51,8 @@ def _regions(doc: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _build_line(build: dict[str, Any]) -> str:
     return (
-        f"{build['Resolution']} px, {build['NumberOfTiles']} tiles of {build['TileResolution']}, "
-        f"organise {build.get('OrganizeFiles')}"
+        f"{bd.get(build, 'Resolution')} px, {bd.get(build, 'NumberOfTiles')} tiles of "
+        f"{bd.get(build, 'TileResolution')}, organise {bd.get(build, 'OrganizeFiles')}"
     )
 
 
@@ -81,7 +82,7 @@ def _keep_regions(doc: dict[str, Any], warnings: list[str]) -> None:
     regions = _regions(doc)
     if not regions:
         return
-    resolution = asset(doc)["BuildDefinition"]["Resolution"]
+    resolution = bd.resolution(doc)
     if resolution < ft.MIN_REGION_RESOLUTION:
         raise GaeaError(
             "regions_need_4096",
@@ -116,7 +117,7 @@ def _add_region(
     width: float | None,
     position: list[float] | None,
 ) -> str:
-    resolution = asset(doc)["BuildDefinition"]["Resolution"]
+    resolution = bd.resolution(doc)
     if resolution < ft.MIN_REGION_RESOLUTION:
         raise GaeaError(
             "resolution_too_low",
@@ -174,7 +175,7 @@ def edit_settings(
                 "missing_argument", "set_build needs a setting", "pass resolution, tiles or organisation"
             )
         # the Build Settings dialog rewrites the tile fields whenever it is used (captures 18, 19)
-        ft.set_resolution(doc, build["Resolution"] if resolution is None else resolution)
+        ft.set_resolution(doc, bd.get(build, "Resolution") if resolution is None else resolution)
         if tiles is not None:
             ft.set_tiles(doc, tiles)
             warnings.append(
