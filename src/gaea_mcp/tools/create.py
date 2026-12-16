@@ -19,6 +19,7 @@ from mcp.server.mcpserver import Context, Elicit, MCPServer, Resolve
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ..config import get_config
+from ..core import builddef as bd
 from ..core import images as im
 from ..core.catalog import norm
 from ..core.errors import GaeaError
@@ -26,7 +27,7 @@ from ..core.graph import edges, exports, from_spec
 from ..core.recipes import build_spec, get_preset, load_presets, rank_presets
 from ..core.reference import heightmap_spec, photo_checklist
 from ..core.sandbox import clean_name
-from ..core.skeleton import asset, nodes
+from ..core.skeleton import nodes
 from ..core.templates import get_templates
 from ..strict import make_strict
 from .common import guard, need, reply, save, to_json
@@ -106,7 +107,7 @@ def create_from_spec(
         data = {"file": str(path), "ids": ids, "knobs": used or {}, "warnings": notes, "notes": extra or []}
         return to_json(data)
     marks = sum(1 for _, s, ports in exports(doc) if s.get("IsEnabled") and ports)
-    resolution = asset(doc)["BuildDefinition"]["Resolution"]
+    resolution = bd.resolution(doc)
     shown = {key: value for key, value in (used or {}).items() if value is not None}
     knobs = [" ".join(f"{key}={to_json(value)}" for key, value in shown.items())] if shown else []
     return reply(

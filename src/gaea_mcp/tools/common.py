@@ -50,7 +50,11 @@ def require_gaea(cfg: Config | None = None) -> None:
     cfg = cfg or get_config()
     if not cfg.gaea_found:
         found = cfg.gaea_source != "not found"
-        where = f"No Gaea.Swarm.exe in {cfg.gaea_path}" if found else "Gaea 2 was not found on this computer"
+        where = (
+            f"No Gaea.Swarm.exe in {cfg.gaea_path}"
+            if found
+            else "Gaea 3 (or Gaea 2) was not found on this computer"
+        )
         raise GaeaError("gaea_not_found", where, GAEA_NOT_FOUND_FIX)
 
 

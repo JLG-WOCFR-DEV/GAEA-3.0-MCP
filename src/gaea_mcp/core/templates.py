@@ -24,7 +24,7 @@ from ..config import get_config
 from .catalog import norm
 from .errors import GaeaError
 
-NODE_TYPE = "QuadSpinner.Gaea.Nodes.{name}, Gaea.Nodes"
+NODE_TYPE = "QuadSpinner.Gaea.Nodes.{name}, Gaea.Nodes"  # Gaea 3 also has "...Nodes.Nodes.V3.{name}"
 SUPPORTED_FORMAT = 1
 
 
@@ -43,6 +43,8 @@ class NodeTemplate:
     # Unverified; tools accept them with a warning.
     candidates: Mapping[str, tuple[str, str]] = field(default_factory=dict, compare=False)
     port_names: frozenset[str] = field(default_factory=frozenset, compare=False)  # all saved variants
+    # Gaea 3: a port's ``DisplayName`` where it is not its ``Name`` (Colorize "Height" shows "Terrain")
+    port_display: Mapping[str, str] = field(default_factory=dict, compare=False)
 
     def port(self, name: str) -> tuple[str, str] | None:
         return next((p for p in self.ports if p[0].lower() == name.lower()), None)
@@ -90,6 +92,11 @@ class Templates:
             (t for n, t in self.nodes.items() if norm(n) == norm(name)), None
         )
         if found is None:
+            from .g3compat import replacement
+
+            instead = replacement(name)
+            if instead and self.meta.get("gaea_version", "").startswith("3"):
+                raise GaeaError("retired_node", f"Gaea 3 has no {name} node", f"use {instead}")
             close = difflib.get_close_matches(name, list(self.nodes), n=5, cutoff=0.5)
             raise GaeaError(
                 "no_template",
@@ -146,6 +153,7 @@ def templates_from_data(data: Mapping[str, Any], unmapped: Mapping[str, Any] | N
                 [port for port, _ in item["ports"]]
                 + [port for variant in item.get("port_variants", ()) for port, _ in variant["ports"]]
             ),
+            port_display=dict(item.get("port_display", {})),
         )
     modifier_tail = tuple(data["modifier_tail"])
     modifiers = {

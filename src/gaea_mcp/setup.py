@@ -36,14 +36,14 @@ from pathlib import Path
 from typing import Any
 
 from .config import GAEA_NOT_FOUND_FIX, Config, gaea_version, get_config
-from .core.catalog import Catalog, load_catalog, norm
+from .core.catalog import Catalog, example_paths, load_catalog, norm, short_type
 from .core.errors import GaeaError
 from .core.serializer import read_terrain
 
 log = logging.getLogger("gaea_mcp.setup")
 
 FORMAT = 1
-SETUP_VERSION = 1  # raise to make every install rebuild its node data
+SETUP_VERSION = 3  # raise to make every install rebuild its node data (2: Gaea 3 port, port_display)
 UNMAPPED_NAME = "unmapped.json"
 
 # JSON key -> GUI name where the two differ by more than spaces and case.
@@ -55,11 +55,6 @@ Source = tuple[str, str, dict[str, Any]]  # ("example" | "capture", file stem, d
 
 
 # -- small helpers ---------------------------------------------------------------------------------
-
-
-def short_type(json_type: str) -> str:
-    """``QuadSpinner.Gaea.Nodes.Modifiers.Clamp, Gaea.Nodes`` -> ``Clamp``."""
-    return json_type.split(",")[0].rsplit(".", 1)[-1]
 
 
 def kind(value: Any) -> str:
@@ -324,6 +319,14 @@ def harvest_nodes(
                 [(v, tuple((p["Name"], p["Type"]) for p in n["Ports"]["$values"])) for _, v, n in group]
             )
         )
+        display = {
+            p["Name"]: p["DisplayName"]
+            for _, _, n in group
+            for p in n["Ports"]["$values"]
+            if p.get("DisplayName") and p["DisplayName"] != p["Name"]
+        }
+        if display:
+            template["port_display"] = dict(sorted(display.items()))
         template["params"] = params_out
         if extra:
             template["extra"] = {k: sorted(json.loads(t) for t in v) for k, v in sorted(extra.items())}
@@ -521,12 +524,8 @@ def read_sources(cfg: Config) -> list[Source]:
     A file that cannot be read is skipped (logged): one odd example must not stop the setup.
     """
     out: list[Source] = []
-    for origin, folder in (("example", cfg.gaea_path / "Examples"), ("capture", cfg.captures_dir)):
-        try:
-            paths = sorted(folder.glob("*.terrain"))
-        except OSError:
-            continue
-        for path in paths:
+    for origin, folder in (("example", cfg.examples_dir), ("capture", cfg.captures_dir)):
+        for path in example_paths(folder):
             try:
                 out.append((origin, path.stem, read_terrain(path)))
             except Exception as exc:  # noqa: BLE001 - skip the file, keep the rest
@@ -536,7 +535,11 @@ def read_sources(cfg: Config) -> list[Source]:
 
 def fingerprint(cfg: Config) -> str:
     """What the node data depends on: the Gaea version, ``Nodes.json`` and the user's captures."""
-    parts = [f"setup{SETUP_VERSION}", gaea_version(cfg)]
+    parts = [
+        f"setup{SETUP_VERSION}",
+        gaea_version(cfg),
+        f"g3check:{len(g3_accepted())}+{len(g3_accepted('schema_nodes'))}",
+    ]
     try:
         captures = sorted(cfg.captures_dir.glob("*.terrain"))
     except OSError:
@@ -562,12 +565,197 @@ def load_baseline() -> dict[str, Any] | None:
         return None
 
 
+G3_CHECK_FILE = BASELINE_FILE.with_name("g3_baseline_check.json")
+
+
+def g3_accepted(section: str = "nodes") -> set[str]:
+    """Node types a Gaea 3 build accepted (scripts/check_g3_baseline.py): ``nodes``, Gaea 2 baseline
+    facts; ``schema_nodes``, templates made from the Gaea 3 node classes alone."""
+    try:
+        found = json.loads(G3_CHECK_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {name for name, result in found.get(section, {}).items() if result == "ok"}
+
+
+G3_SCHEMA_FILE = BASELINE_FILE.with_name("g3_node_schema.json")
+SCHEMA_KINDS = {  # .NET type of a node property -> JSON kind Gaea saves it as
+    "Single": "float",
+    "Double": "float",
+    "Int32": "int",
+    "Byte": "int",
+    "Boolean": "bool",
+    "String": "str",
+    "Guid": "str",
+    "List`1": "list",
+}
+
+
+def load_g3_schema() -> dict[str, Any] | None:
+    """The Gaea 3 node classes (keys, .NET types) read from Gaea.Nodes.dll; None when unreadable."""
+    try:
+        return json.loads(G3_SCHEMA_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.warning("setup: Gaea 3 schema not used: %s", exc)
+        return None
+
+
+SCHEMA_TYPES = {"Float2": "float2", "Color": "color", "Guid": "guid", "Byte": "byte"}  # else the JSON kind
+
+
+def _schema_param(prop: dict[str, Any], gui: str, kind_: str | None) -> dict[str, Any]:
+    saved = "str" if "enum" in prop else SCHEMA_KINDS.get(prop["type"], "object")
+    if kind_ is None:
+        kind_ = "enum" if "enum" in prop else SCHEMA_TYPES.get(prop["type"], saved)
+    entry: dict[str, Any] = {"json": saved}
+    if "default" in prop:
+        entry["sample"] = prop["default"]
+    entry.update(n=0, gui=gui, type=kind_, proof="schema")
+    if "enum" in prop:
+        entry["enum"] = list(prop["enum"])
+    return entry
+
+
+def gui_names(keys: Iterable[str], info: Any) -> dict[str, Any]:
+    """JSON key -> its GUI parameter (``Nodes.json``/``Help.json``): same name without spaces, else the
+    only GUI name that ends or starts with the key ("Sand Amount" -> ``Amount``)."""
+    params = list(info.params) if info else []
+    found = {k: p for k in keys for p in params if norm(p.name) == norm(k)}
+    taken = {norm(p.name) for p in found.values()}
+    for key in keys:
+        if key in found:
+            continue
+        near = [
+            p
+            for p in params
+            if norm(p.name) not in taken
+            and (norm(p.name).endswith(norm(key)) or norm(p.name).startswith(norm(key)))
+        ]
+        if len(near) == 1:
+            found[key] = near[0]
+            taken.add(norm(near[0].name))
+    return found
+
+
+def _class_ports(cls: dict[str, Any]) -> tuple[list[list[str]], dict[str, str]]:
+    ports = [[port, kind_] for port, kind_, _ in cls["ports"]]
+    return ports, {port: shown for port, _, shown in cls["ports"] if shown and shown != port}
+
+
+def schema_template(name: str, cls: dict[str, Any], catalog: Catalog, tag: str) -> dict[str, Any] | None:
+    """A node template made from a Gaea 3 node class alone (no saved file shows the type)."""
+    info = catalog.nodes.get(name)
+    if info is None or "ports" not in cls:
+        return None
+    gui = gui_names(cls["params"], info)
+    params = {  # every saved key; one with no GUI name keeps its key as name
+        key: _schema_param(prop, gui[key].name if key in gui else key, gui[key].type if key in gui else None)
+        for key, prop in cls["params"].items()
+    }
+    ports, display = _class_ports(cls)
+    return {
+        "type": cls["json_type"],
+        "version": cls.get("version"),
+        "instances": 0,
+        "ports": ports,
+        "port_display": display,
+        "params": params,
+        "from": tag,
+    }
+
+
+def apply_g3_schema(
+    data: dict[str, Any],
+    unmapped: dict[str, Any],
+    schema: dict[str, Any],
+    catalog: Catalog,
+    make: set[str] | None = None,
+    tag: str = "schema",
+) -> None:
+    """Check the node data against the node classes of Gaea 3 (in place).
+
+    A GUI parameter no example saves is only a guess ("remove the spaces"); when the node's class has a
+    property of that name, the key is a fact and becomes a template parameter (``proof: "schema"``).
+    A node taken from the Gaea 2 baseline keeps only the keys its Gaea 3 class still has (Mountain lost
+    ReduceDetails) and gets the ports of the class (Terraces lost Modulation). ``make``: node types
+    without a template to make from their class alone (those a Gaea 3 build accepted).
+    """
+    guesses = unmapped.setdefault("gui_without_key", {})
+    confirmed = removed = made = 0
+    for name in sorted(make or ()):
+        cls = schema["nodes"].get(name)
+        if name not in data["nodes"] and cls is not None:
+            entry = schema_template(name, cls, catalog, tag)
+            if entry is not None:
+                data["nodes"][name] = entry
+                made += 1
+    data["nodes"] = dict(sorted(data["nodes"].items()))
+    for name, node in data["nodes"].items():
+        cls = schema["nodes"].get(name)
+        if cls is None or node.get("from") == tag:
+            continue
+        props = cls["params"]
+        params = dict(node["params"])
+        if node.get("from"):  # not seen in a Gaea 3 file: the Gaea 2 baseline
+            for key in [k for k in params if k not in props]:
+                params.pop(key)
+                removed += 1
+            if "ports" in cls:
+                node["ports"], node["port_display"] = _class_ports(cls)
+                node.pop("port_variants", None)
+        info = catalog.nodes.get(name)
+        have = {norm(k) for k in params} | {norm(f.get("gui", "")) for f in params.values()}
+        added: dict[str, dict[str, Any]] = {}
+        for key, param in gui_names(props, info).items():
+            if norm(param.name) in have or key in params:
+                continue
+            added[key] = _schema_param(props[key], param.name, param.type)
+        if added:
+            order = list(params)  # the saved order wins; a new key goes after its class predecessor
+            previous = None
+            for key in props:
+                if key in added:
+                    order.insert(order.index(previous) + 1 if previous in order else 0, key)
+                if key in order:
+                    previous = key
+            params = {k: params.get(k) or added[k] for k in order}
+            confirmed += len(added)
+            left = {
+                g: k
+                for g, k in guesses.get(name, {}).items()
+                if norm(g) not in {norm(a["gui"]) for a in added.values()}
+            }
+            if left:
+                guesses[name] = left
+            else:
+                guesses.pop(name, None)
+        node["params"] = params
+    data["meta"]["schema"] = {
+        "gaea_version": schema.get("gaea_version", ""),
+        "keys_confirmed": confirmed,
+        "baseline_keys_removed": removed,
+        "node_types_made": made,
+    }
+    unmapped["nodes_without_template"] = sorted(n for n in catalog.nodes if n not in data["nodes"])
+    unmapped["coverage"]["node_types_with_template"] = len(data["nodes"])
+
+
+def _major(version: str) -> int:
+    head = str(version).split(".")[0]
+    return int(head) if head.isdigit() else 0
+
+
 def _union(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
     return {**first, **{k: v for k, v in second.items() if k not in first}}
 
 
 def merge_baseline(
-    data: dict[str, Any], unmapped: dict[str, Any], baseline: dict[str, Any], catalog: Catalog
+    data: dict[str, Any],
+    unmapped: dict[str, Any],
+    baseline: dict[str, Any],
+    catalog: Catalog,
+    only: set[str] | None = None,
+    tag: str = "baseline",
 ) -> None:
     """Fill what the user's install did not show from the shipped facts (in place).
 
@@ -575,10 +763,19 @@ def merge_baseline(
     the baseline's keeps only what the install's files show. A type of the same version gets the
     baseline's parameter keys too; a type the install's examples never use is taken from the baseline
     when ``Nodes.json`` of the install still lists it.
+
+    ``only``: take nothing but these node types, and only where the install has no template (Gaea 3:
+    the Gaea 2 facts of the node types a Gaea 3 Swarm build has accepted); modifiers and key orders are
+    then left as the install shows them.
     """
     nodes, filled = data["nodes"], 0
     for name, entry in baseline["nodes"].items():
         mine = nodes.get(name)
+        if only is not None:
+            if mine is None and name in only and name in catalog.nodes:
+                nodes[name] = {**entry, "from": tag}
+                filled += 1
+            continue
         if mine is None:
             if name in catalog.nodes or not catalog.nodes:
                 nodes[name] = {**entry, "from": "baseline"}
@@ -588,6 +785,15 @@ def merge_baseline(
             # writes the key for every node of the type); keys only the install shows are added.
             nodes[name] = {**entry, "params": _union(entry["params"], mine["params"])}
     data["nodes"] = dict(sorted(nodes.items()))
+    if only is not None:
+        data["meta"]["baseline"] = {
+            "gaea_version": baseline["meta"]["gaea_version"],
+            "node_types_filled": filled,
+            "filter": tag,
+        }
+        unmapped["nodes_without_template"] = sorted(n for n in catalog.nodes if n not in data["nodes"])
+        unmapped["coverage"]["node_types_with_template"] = len(data["nodes"])
+        return
     for name, entry in baseline["modifiers"].items():
         mine = data["modifiers"].get(name)
         if mine is None:
@@ -607,7 +813,9 @@ def merge_baseline(
     guesses: dict[str, dict[str, str]] = {}
     for name, node in data["nodes"].items():
         source = (
-            unmapped["gui_without_key"] if node.get("from") != "baseline" else baseline["gui_without_key"]
+            unmapped["gui_without_key"]
+            if not str(node.get("from", "")).startswith("baseline")
+            else baseline["gui_without_key"]
         )
         have = {norm(k) for k in node["params"]} | {norm(p.get("gui", "")) for p in node["params"].values()}
         left = {gui: key for gui, key in source.get(name, {}).items() if norm(gui) not in have}
@@ -625,14 +833,20 @@ def build_current(cfg: Config | None = None) -> tuple[str, str]:
     if not any(origin == "example" for origin, _, _ in sources):
         raise GaeaError(
             "examples_missing",
-            f"No readable .terrain in {cfg.gaea_path / 'Examples'}",
+            f"No readable .terrain in {cfg.examples_dir}",
             "the node data is learned from Gaea's own example files: repair the Gaea install",
         )
     catalog = load_catalog(cfg)
     data, unmapped = build(sources, catalog, gaea_version(cfg))
     baseline = load_baseline()
-    if baseline is not None:
-        merge_baseline(data, unmapped, baseline, catalog)
+    if baseline is not None and _major(baseline["meta"].get("gaea_version", "")) == cfg.major:
+        merge_baseline(data, unmapped, baseline, catalog)  # the shipped facts are Gaea 2 facts
+    elif baseline is not None and cfg.major >= 3:
+        accepted = g3_accepted()
+        if accepted:
+            merge_baseline(data, unmapped, baseline, catalog, only=accepted, tag="baseline-g2")
+    if cfg.major >= 3 and (schema := load_g3_schema()) is not None:
+        apply_g3_schema(data, unmapped, schema, catalog, make=g3_accepted("schema_nodes"))
     data["meta"]["fingerprint"] = fingerprint(cfg)
     return render(data), render(unmapped, levels=2)
 

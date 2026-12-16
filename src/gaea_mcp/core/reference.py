@@ -1,11 +1,13 @@
-"""From a picture to a terrain: the File-node pipeline and the checklist for a photo.
+"""From a picture to a terrain: the image-import pipeline and the checklist for a photo.
 
 Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
 
-A height map, a sketch or an aerial picture is prepared (core/images) and read by a File node:
-File -> Autolevel -> Erosion2 -> SatMap (File node shape:
-absolute path, Relative Path off). A photo holds no heights and there is no depth model, so for a photo
-the answer is a short checklist: the model looks at the picture and picks a preset and knobs.
+A height map, a sketch or an aerial picture is prepared (core/images) and read by an import node:
+File -> Autolevel -> Erosion2 -> SatMap (File node: absolute path, Relative Path off). On Gaea 3 the
+spec is rewritten (core/g3compat) to Import -> Adjust (Autolevel) -> Erosion2 -> Colorize (SatMaps).
+
+A photo holds no heights and there is no depth model, so for a photo the answer is a short
+checklist: the model looks at the picture and picks a preset and knobs.
 """
 
 from __future__ import annotations
@@ -28,7 +30,9 @@ STYLES: dict[str, dict[str, float]] = {
 def heightmap_spec(
     image: Path, name: str, style: str = "natural", resolution: int | None = None
 ) -> dict[str, Any]:
-    """The GraphSpec that reads ``image`` (a prepared height map) and erodes and colours it."""
+    """The GraphSpec that reads ``image`` (a prepared height map) and erodes and colours it.
+
+    Written with Gaea 2's nodes; on Gaea 3 graph.from_spec rewrites them (core/g3compat)."""
     if style not in STYLES:
         raise GaeaError("bad_style", f"style {style!r}", "use " + ", ".join(STYLES))
     return {

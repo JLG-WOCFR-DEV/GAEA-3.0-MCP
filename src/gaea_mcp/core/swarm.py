@@ -16,6 +16,18 @@ Facts from test builds:
   takes ``name=value`` lines. ``--seed <n>`` changes the result (mutation seed).
 - No ``report.json`` is written; the log has the per-node steps and the export times.
 
+Gaea 3 (3.0.0.3000, Professional), from test builds:
+- ``--BuildPath`` is accepted but ignored: files go to the terrain's own
+  ``BuildDefinition.Output.Destination`` (default ``<Builds>\\[Filename]\\[+++]``). So a Gaea 3
+  build runs on a copy of the terrain (``.build.terrain`` in the build folder) whose ``Destination``
+  is the build folder.
+- ``--Report`` exits 3 with "Advanced Swarm operations require Gaea Enterprise"; it is not used. Every
+  build writes ``report.txt`` into the build folder (``Result: Success``, per-node times,
+  ``Node failure events: <n>``), which is read instead.
+- Swarm no longer dies with a redirected stdout; its console output (``Building <node>...``,
+  ``Exporting <node> - <file>...``) is written to ``swarm.txt`` in the build folder.
+- Exit 3: a licence-restricted operation.
+
 Jobs run on worker threads (``MAX_CONCURRENT_BUILDS`` at a time), so a tool call returns at once. A
 finished job leaves ``.job.json`` in its build folder, so it can still be read after a restart.
 """
@@ -36,7 +48,8 @@ from typing import Any
 
 import psutil
 
-from ..config import SWARM_ARGS, Config, get_config
+from ..config import Config, get_config, swarm_args
+from . import builddef as bd
 from .errors import GaeaError
 
 log = logging.getLogger("gaea_mcp.swarm")
@@ -45,7 +58,12 @@ MIN_RESOLUTION = 512
 FAILURE_MARKS = ("failed to load", "build failed", "unhandled exception", " err ", " ftl ")
 JOB_FILE = ".job.json"
 VARS_FILE = "vars.json"
-SIDE_FILES = (JOB_FILE, VARS_FILE)  # written by the MCP into a build folder; not build outputs
+BUILD_COPY = ".build.terrain"  # Gaea 3: the terrain copy that points Swarm at the build folder
+CONSOLE_FILE = "swarm.txt"  # Gaea 3: Swarm's console output
+REPORT_FILE = "report.txt"  # Gaea 3: written by Swarm itself
+SIDE_FILES = (JOB_FILE, VARS_FILE, CONSOLE_FILE, REPORT_FILE)  # in a build folder, not build outputs
+G3_BUILDING = re.compile(r"^Building (.+?)\.\.\.$")
+G3_EXPORTING = re.compile(r"^Exporting (.+?) - (.+?)\.\.\.$")
 ACTIVE = ("queued", "running")
 STEP = re.compile(r"^\[(\d\d:\d\d:\d\d)\] (\w+) (?:\[(\d+)\] (.*?) - )?(.*)$")
 POLL_S = 0.2
@@ -144,20 +162,62 @@ def swarm_command(
     profile: str | None = None,
     region: str | None = None,
 ) -> list[str]:
-    """The argument list for one build (long names with a double dash)."""
-    args = [str(cfg.swarm_exe), SWARM_ARGS["filename"], str(terrain), SWARM_ARGS["silent"]]
+    """The argument list for one build (long names with a double dash).
+
+    Gaea 3 ignores ``--BuildPath`` (see the module docstring), so it is left out there: ``terrain`` is
+    then the build copy whose ``Destination`` is the build folder. ``--Silent`` is left out too, so the
+    console output can be kept.
+    """
+    names = swarm_args(cfg)
+    g3 = cfg.major >= 3
+    args = [str(cfg.swarm_exe), names["filename"], str(terrain)]
+    if not g3:
+        args.append(names["silent"])
     if resolution is not None:
-        args += [SWARM_ARGS["resolution"], str(resolution)]
-    args += [SWARM_ARGS["buildpath"], str(buildpath), SWARM_ARGS["ignorecache"]]
+        args += [names["resolution"], str(resolution)]
+    if not g3:
+        args += [names["buildpath"], str(buildpath)]
+    args.append(names["ignorecache"])
     if seed is not None:
-        args += [SWARM_ARGS["seed"], str(int(seed))]
+        args += [names["seed"], str(int(seed))]
     if vars_file is not None:
-        args += [SWARM_ARGS["vars_file"], str(vars_file)]
+        args += [names["vars_file"], str(vars_file)]
     if profile:
-        args += [SWARM_ARGS["profile"], profile]
+        args += [names["profile"], profile]
     if region:
-        args += [SWARM_ARGS["region"], region]
+        args += [names["region"], region]
     return args
+
+
+def build_copy(terrain: Path, buildpath: Path) -> Path:
+    """Gaea 3: a copy of ``terrain`` in ``buildpath`` that writes its files into ``buildpath``."""
+    from .serializer import dumps, read_terrain
+
+    doc = read_terrain(terrain)
+    build = doc["Assets"]["$values"][0]["BuildDefinition"]
+    bd.put(build, Destination=str(buildpath))
+    buildpath.mkdir(parents=True, exist_ok=True)
+    target = buildpath / BUILD_COPY
+    target.write_text(dumps(doc), encoding="utf-8", newline="")
+    return target
+
+
+def read_report(buildpath: Path) -> dict[str, Any]:
+    """Gaea 3's ``report.txt``: ``{"result": "Success", "node_failures": 0, "exports": 6, "nodes": {}}``."""
+    text = _read(buildpath / REPORT_FILE)
+    out: dict[str, Any] = {"nodes": {}}
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if key == "Result":
+            out["result"] = value
+        elif key == "Node failure events" and value.isdigit():
+            out["node_failures"] = int(value)
+        elif key == "Export completion events" and value.isdigit():
+            out["exports"] = int(value)
+        elif key.isdigit() and " - " in value:
+            out["nodes"][key] = value.split(" - ")[0]
+    return out
 
 
 def kill_tree(pid: int) -> None:
@@ -195,6 +255,9 @@ def find_log(cfg: Config, job: Job) -> Path | None:
         return Path(job.log_file)
     if job.started is None:
         return None
+    if cfg.major >= 3:
+        console = Path(job.buildpath) / CONSOLE_FILE
+        return console if console.is_file() else None
     for path in reversed(_new_logs(cfg.gaea_path / "Data" / "Logs", "*-SWARM.txt", job.started)):
         if f"Opening {job.terrain}" in _read(path):
             return path
@@ -202,7 +265,13 @@ def find_log(cfg: Config, job: Job) -> Path | None:
 
 
 def parse_log(text: str) -> dict[str, Any]:
-    """Steps of a build from Swarm's log: nodes built, exports with their time, warnings, errors."""
+    """Steps of a build from Swarm's log: nodes built, exports with their time, warnings, errors.
+
+    Reads Gaea 2's log (``[hh:mm:ss] INF [id] Name - Build Finished``) and Gaea 3's console output
+    (``Building Name...``, ``Exporting Name - file...``, no node ids).
+    """
+    if any(G3_BUILDING.match(line.strip()) for line in text.splitlines()):
+        return _parse_console(text)
     nodes: dict[str, str] = {}
     exports: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -233,6 +302,25 @@ def parse_log(text: str) -> dict[str, Any]:
         "errors": errors,
         "last": last,
     }
+
+
+def _parse_console(text: str) -> dict[str, Any]:
+    built: list[str] = []
+    exports: list[dict[str, Any]] = []
+    errors: list[str] = []
+    last = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        last = line
+        if match := G3_BUILDING.match(line):
+            built.append(match.group(1))
+        elif match := G3_EXPORTING.match(line):
+            exports.append({"node": None, "name": match.group(1), "file": match.group(2)})
+        elif any(mark in line.lower() for mark in FAILURE_MARKS) or "exception" in line.lower():
+            errors.append(line)
+    return {"nodes_built": built, "exports": exports, "warnings": [], "errors": errors, "last": last}
 
 
 def list_outputs(buildpath: Path, since: float = 0.0) -> list[Path]:
@@ -340,8 +428,10 @@ class JobManager:
         if job.variables:
             vars_file = buildpath / VARS_FILE
             vars_file.write_text(json.dumps(job.variables), encoding="utf-8")
+        g3 = cfg.major >= 3
+        terrain = build_copy(Path(job.terrain), buildpath) if g3 else Path(job.terrain)
         args = swarm_command(
-            cfg, Path(job.terrain), buildpath, job.resolution, job.seed, vars_file, job.profile, job.region
+            cfg, terrain, buildpath, job.resolution, job.seed, vars_file, job.profile, job.region
         )
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -349,10 +439,22 @@ class JobManager:
         log.info("swarm job %s: %s", job.id, args)
         job.started = time.time()
         job.state = "running"
-        # No stdin/stdout/stderr arguments on purpose: see the module docstring.
-        proc = subprocess.Popen(  # noqa: S603 - list args, no shell
-            args, cwd=cfg.gaea_path, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup
-        )
+        console = None
+        if g3:  # Gaea 3 builds fine with redirected output: keep it in the build folder
+            console = (buildpath / CONSOLE_FILE).open("wb")
+            proc = subprocess.Popen(  # noqa: S603 - list args, no shell
+                args,
+                cwd=cfg.gaea_path,
+                stdin=subprocess.DEVNULL,
+                stdout=console,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            # Gaea 2: no stdin/stdout/stderr arguments on purpose (see the module docstring).
+            proc = subprocess.Popen(  # noqa: S603 - list args, no shell
+                args, cwd=cfg.gaea_path, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup
+            )
         job.pid = proc.pid
         timed_out = False
         try:
@@ -369,6 +471,8 @@ class JobManager:
         finally:
             if proc.poll() is None:
                 kill_tree(proc.pid)
+            if console is not None:
+                console.close()
         job.finished = time.time()
         job.exit_code = proc.returncode
         job.pid = None
@@ -381,6 +485,14 @@ class JobManager:
                 for line in _read(found).splitlines()
                 if any(mark in line.lower() for mark in FAILURE_MARKS)
             ][:10]
+        if g3:
+            report = read_report(buildpath)
+            if report.get("result") not in (None, "Success"):
+                job.failure_lines.insert(0, f"report.txt: Result: {report['result']}")
+            if report.get("node_failures"):
+                job.failure_lines.insert(0, f"report.txt: {report['node_failures']} node failure events")
+            if job.exit_code == 3:
+                job.failure_lines.insert(0, "Swarm exit 3: this operation needs a higher Gaea edition")
         crashes = _new_logs(cfg.gaea_path / "Data" / "Logs", "CRASH_SWARM_*.txt", job.started)
         job.crash_log = str(crashes[-1]) if crashes else None
         if job.cancel:

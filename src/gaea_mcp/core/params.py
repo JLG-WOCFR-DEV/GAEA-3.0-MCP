@@ -12,6 +12,7 @@ Sources: ``data/node_templates.json`` (keys Gaea has saved, with the JSON type i
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,7 @@ from .serializer import f32
 from .templates import NodeTemplate
 
 NUMERIC = ("float", "int")
+GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 UNSETTABLE = ("byte", "list", "object")  # display fields and structures (Mixer layers, splines)
 
 
@@ -56,7 +58,7 @@ def param_info(template: NodeTemplate, name: str) -> ParamInfo:
         param = node.param(gui) if node and gui else None
         saved, shown = facts.get("json"), facts.get("type")
         kind = saved if saved in NUMERIC and shown in NUMERIC else (shown or saved or "str")
-        return ParamInfo(key, True, kind, param.enum if param else (), gui)
+        return ParamInfo(key, True, kind, param.enum if param else tuple(facts.get("enum", ())), gui)
     guess = template.candidates.get(norm(name))
     if guess is not None:
         gui, key = guess
@@ -115,6 +117,10 @@ def coerce(info: ParamInfo, value: Any, kind: str = "") -> Any:
         if not isinstance(value, str):
             raise bad("text")
         return value
+    if info.type == "guid":  # Gaea 3: a library item by id (Colorize CLUT)
+        if not isinstance(value, str) or not GUID.fullmatch(value):
+            raise bad("a GUID like 572ca852-da9f-59aa-a81a-bba6d4e36789")
+        return value.lower()
     if info.type == "float2":
         parts = _parts(value, ("X", "Y"))
         if parts is None:
