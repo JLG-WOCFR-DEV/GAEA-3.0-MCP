@@ -29,6 +29,8 @@ foreach ($t in ($types | Where-Object { $_.IsClass -and -not $_.IsAbstract -and 
             $pt = $p.PropertyType
             $u = [Nullable]::GetUnderlyingType($pt); if ($u) { $pt = $u }
             $entry = [ordered]@{ type = $pt.Name }
+            $label = $p.CustomAttributes | Where-Object { $_.AttributeType.Name -eq 'NameAttribute' } | Select-Object -First 1
+            if ($label) { $entry.label = $label.ConstructorArguments[0].Value }
             if ($pt.IsEnum) { $entry.enum = @([Enum]::GetNames($pt)) }
             if ($pt.Name -in 'Single','Double','Int32') {
                 $attr = $p.GetCustomAttributes($true) | Where-Object { $_.GetType().Name -eq "ParameterAttribute" } | Select-Object -First 1

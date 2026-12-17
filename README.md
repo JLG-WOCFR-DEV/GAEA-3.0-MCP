@@ -19,7 +19,7 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.1.0** ([changelog](CHANGELOG.md)) · MIT
+**Version 2.2.0** ([changelog](CHANGELOG.md)) · MIT
 
 Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com. Gaea 3 port: JLG-WOCFR-DEV
 ([fork](https://github.com/JLG-WOCFR-DEV/gaea-mcp)); see [Gaea 3](#gaea-3) below.
@@ -259,7 +259,7 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `catalog` | `list_nodes`, `describe_node`, `search_examples`, `list_presets`, `list_modifiers` | "Which parameters does the Erosion2 node have?" |
 | `create` | `from_spec`, `from_preset`, `from_heightmap`, `from_dem`, `from_reference` | "Make a snowy volcanic island, seed 42." |
 | `inspect` | `summary`, `explain`, `find_nodes`, `trace_up`, `trace_down`, `diff`, `validate` | "Explain what `D:\Work\canyon.terrain` does, node by node." |
-| `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
+| `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `rename_group`, `ungroup`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `set_position`, `lock_preview`, `set_underlay`, `ignore_underlay`, `copy_properties`, `save_macro`, `insert_macro`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
 | `vars` | `list`, `add`, `set`, `bind`, `unbind`, `add_var_node`, `expose_knobs` | "Expose the Erosion2 duration of `alpine` as a variable called `age`." |
 | `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset` | "Apply the Unreal export preset to `alpine`." |
 | `settings` | `list`, `set_build`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
@@ -267,7 +267,7 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `estimate` | "How long would `alpine` take at 4096?" |
 | `preview` | `image`, `stats` | "Show me the colour map of the last build." |
 | `images` | `prepare`, `make_mask`, `crop`, `convert_output`, `package` | "Convert the height map of the last build to RAW16 for Unreal." |
-| `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
+| `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `inspect_macro`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
 
 There are also two MCP prompts, `terrain-from-text` and `terrain-from-image`, and the resources
 `gaea://node/{name}` and `gaea://example/{name}`.
@@ -285,13 +285,20 @@ What changes with Gaea 3 (3.0.0.3000 Pro, every point below checked with test bu
   The server combines saved examples with baseline templates and class metadata checked using
   `scripts/check_g3_baseline.py`. Coverage measures available templates. Each node may need a
   specific input graph, asset or license.
-- **Names and ports.** Use `Flow` or `FlowMap`, and `Math` or `MathX`. A wire to the Math input
+- **Names and ports.** Use `Flow` or `FlowMap`, `Math` or `MathX`, and `TriplanarDisplace` or
+  `TriplanarDisplacement`. A wire to the Math input
   `a` is saved as `In`. For baked normals, connect Mountain → Mesher → TextureBaker. Set
   `Mesher.VerticesPerSide` to 65 for a small test mesh. Check `jobs outputs` for the OBJ and normals.
-- **Parameters.** `catalog describe_node name=Mountain detail=true` exposes saved keys and slider
-  ranges. Setup reads 879 numeric ranges from the shipped metadata. The validator warns outside
+- **Parameters.** `catalog describe_node name=Mountain detail=true` exposes saved keys, slider
+  ranges, and `choose_key` options when multiple saved keys share the same GUI label (such as
+  `Erosion2` `Discharge Angle`). Setup reads 879 numeric ranges and `[Name]` labels from the shipped
+  metadata. The validator warns outside
   a slider range and keeps the value, including large seeds found in Gaea examples. It rejects
   non-finite numbers, integers outside Int32, fractional integers and invalid RGB components.
+- **Portable graph macros & native `.macro` inspection.** `graph save_macro` / `insert_macro` save
+  and expand reusable subgraphs as `.graph.json` files in `<workspace>\macros` with fresh node IDs.
+  `files inspect_macro` inspects both `.graph.json` fragments and native `.macro` zip archives
+  (checking `metadata.json`, `data.bin`, and missing `DependentMacros`).
 - **Reports.** `jobs report detail=true` includes the Swarm result, node IDs, compute times in
   milliseconds and a `written` flag for each announced file. A missing file triggers a warning.
   Swarm may announce a generic output for TextureBaker and write only the normals and mesh.
@@ -334,8 +341,11 @@ Python 3.11 or newer (uv installs it for you).
   `equalize_flat_input`).
 - **No live control of the open Gaea window**: the server works on files and headless builds. Open a
   result with `files open_in_gaea`.
-- Mixer supports up to 4 layers. Parameter ranges are available for a subset of Gaea 3 settings.
-  Parameters never seen in a saved file are accepted with an "unverified key" warning.
+- **Mixer** supports up to 15 layers (`Layer1`..`Layer15`) with blend modes, visibility, order, and
+  duplicate-port validation. On Gaea 3.0.0.3000, Swarm can return the base `In` color unchanged for
+  Mixer builds (even on Gaea's own Mixer example); the validator warns (`mixer_swarm`). Parameter
+  ranges are available for a subset of Gaea 3 settings. Parameters never seen in a saved file are
+  accepted with an "unverified key" warning.
 - Swarm builds powers of two from 512 px up.
 - A photo is not turned into a height map: `create from_reference kind=photo` answers with a checklist.
 

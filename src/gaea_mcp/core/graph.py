@@ -50,14 +50,31 @@ UNSUPPORTED_NEW: dict[str, str] = {}
 # Mixer (the 7 saved Mixers agree on all of this): ``PortCount`` is twice the
 # number of layers, ``Layer1`` … ``Layer15`` are always written. A layer that was never touched is
 # ``{Range {X: 0.15 * n (at most 0.9), Y: 1}, Order: n - 1, Index: n - 1}`` (0 is not written); a layer
-# that is in use also has its ``Color``. Colours are known for the layers 1 to 4 only.
+# that is in use also has its ``Color``. Colours past layer four are editor swatches.
 MIXER_LAYERS = 15
-MAX_MIXER_LAYERS = 4
+MAX_MIXER_LAYERS = MIXER_LAYERS
 MIXER_COLORS = (
     (0.9046612, 0.097587354, 0.2961383),
     (0.25818288, 0.8307699, 0.9559733),
     (1.0, 0.8796224, 0.09530747),
     (0.2622507, 0.38642946, 0.8468732),
+    (0.96, 0.51, 0.19),
+    (0.57, 0.12, 0.71),
+    (0.27, 0.94, 0.94),
+    (0.94, 0.20, 0.90),
+    (0.74, 0.96, 0.05),
+    (0.98, 0.75, 0.75),
+    (0.0, 0.50, 0.50),
+    (0.90, 0.75, 1.0),
+    (0.60, 0.39, 0.14),
+    (1.0, 0.98, 0.78),
+    (0.50, 0.0, 0.0),
+)
+BLEND_MODES = tuple(
+    (
+        "Blend Add Screen Subtract Difference Multiply Divide Divide2 Max Min Hypotenuse Overlay "
+        "Power Exclusion Dodge Burn SoftLight HardLight PinLight GrainMerge GrainExtract Reflect Glow Phoenix"
+    ).split()
 )
 MIXER_LAYER_KEYS = (  # saved order; Mask and BlendMode were never saved in one layer
     "Mask",
@@ -70,6 +87,8 @@ MIXER_LAYER_KEYS = (  # saved order; Mask and BlendMode were never saved in one 
     "Warp",
     "Size",
     "Color",
+    "IsVisible",
+    "IsSimplified",
     "Order",
     "Index",
 )
@@ -85,6 +104,8 @@ MIXER_LAYER_TYPES = {
     "Size": "float",
     "Color": "color",
     "Order": "int",
+    "IsVisible": "bool",
+    "IsSimplified": "bool",
 }
 MIXER_MASKS = ("Height", "Slope", "Both", "Constant", "Custom")  # Height = the key is not written
 LAYER_KEY = re.compile(r"^layer(\d+)$", re.IGNORECASE)
@@ -312,12 +333,15 @@ def _grow_mixer(node: dict[str, Any], layers: int) -> None:
     ports = node["Ports"]["$values"]
     for index in range(mixer_layers(node) + 1, layers + 1):
         for name, kind in ((f"Layer{index}", "In"), (f"Mask{index}", "In"), (f"MaskOut{index}", "Out")):
-            ports.append(new_port(node, name, kind))
-        layer = node[f"Layer{index}"]
+            if not any(p["Name"] == name for p in ports):
+                ports.append(new_port(node, name, kind))
+        layer = node.setdefault(f"Layer{index}", _mixer_default(index, used=False))
         if "Color" not in layer:
             red, green, blue = MIXER_COLORS[index - 1]
             layer["Color"] = {"R": red, "G": green, "B": blue}
-            _reorder(layer, MIXER_LAYER_KEYS.index)
+            _reorder(
+                layer, lambda k: MIXER_LAYER_KEYS.index(k) if k in MIXER_LAYER_KEYS else len(MIXER_LAYER_KEYS)
+            )
         node["PortCount"] = 2 * index
 
 
@@ -350,6 +374,10 @@ def set_mixer_layer(node: dict[str, Any], index: int, values: Mapping[str, Any])
                 raise GaeaError(
                     "bad_value", f"Mixer.Layer{index}.Mask: {value!r}", "one of " + "|".join(MIXER_MASKS)
                 )
+        if key == "BlendMode":
+            found = coerce(ParamInfo("BlendMode", True, "enum", BLEND_MODES), value, "Mixer")
+        if key == "Order" and not 0 <= found < MIXER_LAYERS:
+            raise GaeaError("bad_value", "Mixer layer order must be 0..14")
         checked[key] = found
     _grow_mixer(node, index)
     layer = node[f"Layer{index}"]
@@ -361,7 +389,7 @@ def set_mixer_layer(node: dict[str, Any], index: int, values: Mapping[str, Any])
             layer.pop(key, None)
         else:
             layer[key] = found
-    _reorder(layer, MIXER_LAYER_KEYS.index)
+    _reorder(layer, lambda k: MIXER_LAYER_KEYS.index(k) if k in MIXER_LAYER_KEYS else len(MIXER_LAYER_KEYS))
 
 
 def grow_port(node: dict[str, Any], port: str, mask: bool = False) -> None:
@@ -373,6 +401,8 @@ def grow_port(node: dict[str, Any], port: str, mask: bool = False) -> None:
     kind = node_kind(node)
     _grow_combine(node, port)
     found = MIXER_PORT.match(port) if kind == "Mixer" else None
+    if found and not 1 <= int(found[2]) <= MIXER_LAYERS:
+        raise GaeaError("too_many_layers", "Mixer ports use layers 1..15")
     if found and int(found.group(2)) > mixer_layers(node):
         _grow_mixer(node, int(found.group(2)))
     ports = node["Ports"]["$values"]
@@ -488,6 +518,8 @@ def set_params(node: dict[str, Any], template: NodeTemplate, params: Mapping[str
         if layer:
             set_mixer_layer(node, int(layer.group(1)), value)
             continue
+        if template.name == "Mixer" and norm(name) == "portcount":
+            raise GaeaError("bad_value", "PortCount is derived from Layer1..Layer15")
         info = param_info(template, name)
         node[info.key] = coerce(info, value, template.name)
         note = info.warning(template.name)
@@ -522,6 +554,9 @@ def create_node(
         )
     node = add_node(doc, template, name=name)
     if template.name == "Mixer":
+        # Captures may already include extra layers. Always start with exactly one.
+        ports = node["Ports"]["$values"]
+        ports[:] = [p for p in ports if not (match := MIXER_PORT.match(p["Name"])) or int(match[2]) == 1]
         node["PortCount"] = 2
         for index in range(1, MIXER_LAYERS + 1):
             node[f"Layer{index}"] = _mixer_default(index, used=index == 1)
@@ -595,8 +630,9 @@ def remove_node(doc: dict[str, Any], node_id: int) -> int:
         del auto["Expressions"][key]
     if part["State"].get("SelectedNode") == node_id:
         part["State"]["SelectedNode"] = -1
-    if part["State"].get("UnderlayNode") == node_id:
-        del part["State"]["UnderlayNode"]
+    for key in ("UnderlayNode", "LockedNode"):
+        if part["State"].get(key) == node_id:
+            del part["State"][key]
     return removed
 
 

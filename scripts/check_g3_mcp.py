@@ -75,6 +75,21 @@ async def run(session: ClientSession) -> None:
             await call("create", "from_spec", spec=spec, detail=True)
             await call("graph", "auto_layout", file=name)
             await call("files", "versions", path=name)
+            if name == "flow_math":
+                await call("graph", "save_macro", file=name, nodes=[102, 103], name="invert_flow")
+                rows = await call("files", "list_macros", detail=True)
+                macro = next(row for row in rows if row["name"] == "invert_flow")
+                info = await call("files", "inspect_macro", path=macro["path"], detail=True)
+                assert info["output"] == ["n103", "Out"]
+                await call("graph", "insert_macro", file=name, name="invert_flow", node=101)
+                await call("graph", "copy_properties", file=name, node=102, to=104)
+                await call("graph", "add_tab", file=name, name="Extra")
+                await call("graph", "rename_tab", file=name, node="Extra", name="Processed")
+                await call("graph", "move_to_tab", file=name, nodes=[104, 105], name="Processed")
+                assert "Processed | nodes 104, 105" in await call("graph", "list_tabs", file=name)
+                await call("graph", "lock_preview", file=name, node=105)
+                await call("graph", "set_underlay", file=name, node=101)
+                await call("exports", "mark_node", file=name, node=105, filename="expanded", format="PNG16")
         if name == "alpine_peaks":
             await call("vars", "list", file=name)
             await call("exports", "list", file=name)
@@ -111,6 +126,13 @@ async def run(session: ClientSession) -> None:
                 assert im.size == (512, 512) and im.getextrema()[0] < im.getextrema()[1]
             if name == "flow_math":
                 assert {"FlowMap", "MathX"} <= set(report["swarm"]["nodes"].values())
+                # Compare the original and expanded subgraph at full 16-bit precision.
+
+                original = next(p for p in files if p.name.startswith("Node"))
+                expanded = next(p for p in files if p.name.startswith("expanded"))
+                with Image.open(original) as a, Image.open(expanded) as b:
+                    assert a.mode == b.mode and a.size == b.size
+                    assert a.tobytes() == b.tobytes()
                 await call("preview", "stats", job=job)
                 await call("images", "make_mask", image_path=str(height), mode="slope", low=20, high=60)
         print(name, "PASS", len(files), "files", status["seconds"], "s", flush=True)

@@ -23,7 +23,7 @@ from typing import Any
 from ..config import Config, get_config
 from .errors import GaeaError
 from .features import EXPORT_FORMATS, NODE_SIZES, RENDER_INTENTS
-from .graph import LOOP_NODES, edges, exports, node_kind, reach
+from .graph import LOOP_NODES, MIXER_LAYERS, MIXER_PORT, edges, exports, node_kind, reach
 from .params import NUMERIC, coerce, param_info
 from .skeleton import asset, nodes
 from .templates import Templates, get_templates
@@ -111,6 +111,16 @@ def validate(
         if template is not None:
             _check_params(node, template, label, error, warn)
         names: set[str] = set()
+        if kind == "Mixer" and cfg.major >= 3:
+            warn(
+                "mixer_swarm",
+                f"{label}: Gaea 3.0.0.3000 Swarm can return the base color unchanged",
+                "compare the output to In before relying on the mix",
+            )
+        count = node.get("PortCount", 2)
+        if kind == "Mixer" and (type(count) is not int or count % 2 or not 2 <= count <= 2 * MIXER_LAYERS):
+            error("bad_value", f"{label}: invalid Mixer PortCount {count}")
+            count = 2
         for port in node.get("Ports", {}).get("$values", []):
             name = port.get("Name")
             if port.get("Parent") is None:  # one shipped example has such a port (a second "Guide")
@@ -120,9 +130,14 @@ def validate(
             if port.get("Type") not in PORT_TYPES:
                 error("bad_port_type", f"{label}.{name}: port type {port.get('Type')!r}", "use a template")
             if name in names:
-                warn("duplicate_port", f"{label}: two ports are named {name!r}")
+                (error if kind == "Mixer" else warn)(
+                    "duplicate_port", f"{label}: two ports are named {name!r}"
+                )
             names.add(name)
-            if template is not None and name not in template.port_names:
+            layer = MIXER_PORT.fullmatch(str(name)) if kind == "Mixer" else None
+            if layer and not 1 <= int(layer[2]) <= count // 2:
+                error("bad_port", f"{label}.{name} exceeds the active Mixer layers")
+            elif not layer and template is not None and name not in template.port_names:
                 warn("unknown_port", f"{label}.{name}: no saved {kind} has this port")
         for modifier in node.get("Modifiers", {}).get("$values", []):
             if modifier.get("Parent") is not node:

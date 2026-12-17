@@ -45,6 +45,8 @@ class NodeTemplate:
     # Gaea 3: a port's ``DisplayName`` where it is not its ``Name`` (Colorize "Height" shows "Terrain")
     port_display: Mapping[str, str] = field(default_factory=dict, compare=False)
 
+    ambiguous: Mapping[str, tuple[str, ...]] = field(default_factory=dict, compare=False)
+
     def port(self, name: str) -> tuple[str, str] | None:
         return next((p for p in self.ports if p[0].lower() == name.lower()), None)
 
@@ -145,9 +147,16 @@ def templates_from_data(data: Mapping[str, Any], unmapped: Mapping[str, Any] | N
     for name, item in data["nodes"].items():
         params = item["params"]
         lookup = {norm(key): key for key in params}
+        labels: dict[str, list[str]] = {}
         for key, facts in params.items():
-            if facts.get("gui"):
-                lookup.setdefault(norm(facts["gui"]), key)
+            for label in {norm(facts[attr]) for attr in ("gui", "label") if facts.get(attr)}:
+                labels.setdefault(label, []).append(key)
+        ambiguous = {}
+        for label, keys in labels.items():
+            if len(keys) == 1:
+                lookup.setdefault(label, keys[0])
+            elif label not in lookup:
+                ambiguous[label] = tuple(keys)
         nodes[name] = NodeTemplate(
             name=name,
             json_type=item["type"],
@@ -158,6 +167,7 @@ def templates_from_data(data: Mapping[str, Any], unmapped: Mapping[str, Any] | N
             instances=item["instances"],
             params=params,
             lookup=lookup,
+            ambiguous=ambiguous,
             candidates={
                 norm(gui): (gui, key)
                 for gui, key in guesses.get(name, {}).items()

@@ -2,6 +2,28 @@
 
 gaea-mcp — created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
 
+## 2.2.0 — 2026-12-17
+
+- **Parameters & aliases:** extracted `[Name]` labels from `Gaea.Nodes.dll` into `g3_node_schema.json`
+  (raising mapped/disambiguated settings from 1,274 to 1,369). Parameters sharing the same GUI label
+  (e.g. `Erosion2` `Discharge Angle`, `Render` `GI Ray Quality`) now return `ambiguous_param` with
+  explicit key choices in `catalog describe_node detail=true`. Added `TriplanarDisplace` alias for
+  `TriplanarDisplacement`.
+- **Mixer 15 layers:** raised `Mixer` support from 4 to all 15 layers (`Layer1`..`Layer15`), added
+  `BlendMode`, `IsVisible`, `IsSimplified` and `Order` validation, prevented duplicate ports when
+  growing layers, and added a `mixer_swarm` validator warning for Gaea 3.0.0.3000 Swarm returning
+  unchanged base color on Mixer builds.
+- **Graph operations:** added `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `rename_group`,
+  `ungroup`, `set_position`, `copy_properties`, `lock_preview`, `set_underlay`, and `ignore_underlay`
+  to the `graph` tool; `remove_node` now cleans up `LockedNode` as well as `UnderlayNode`.
+- **Portable graph macros & native `.macro` inspection:** added `graph save_macro` / `insert_macro`
+  for reusable `.graph.json` subgraphs with fresh node IDs and name deduplication, plus
+  `files inspect_macro` (validating `.graph.json` and native `.macro` archives including `data.bin`
+  and `DependentMacros`).
+- **Tests:** added unit tests for 2.2 features (`tests/test_gaea22.py`, 77 tests total) and extended
+  `scripts/check_g3_mcp.py` to verify bit-identical 16-bit output between original and expanded
+  macro subgraphs on Swarm 3.
+
 ## 2.1.0 — 2026-12-17
 
 - Added Flow and Math by their catalog names and enabled TextureBaker with a Mesher input.

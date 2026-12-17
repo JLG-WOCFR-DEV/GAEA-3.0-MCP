@@ -49,6 +49,7 @@ from ..core.templates import get_templates
 from ..core.validator import check
 from ..core.views import summary
 from ..strict import make_strict
+from . import macros
 from .common import guard, need, open_terrain, reply, size_lines, to_json, warning_lines
 from .confirm import RISKY, Confirm, ask, can_ask, must_confirm
 from .create import GraphSpec
@@ -66,6 +67,7 @@ FilesAction = Literal[
     "open_folder",
     "save_as_preset",
     "list_macros",
+    "inspect_macro",
     "install_macro",
     "sandbox_list",
     "pin",
@@ -376,20 +378,61 @@ def _macro_dirs(cfg: Config) -> list[Path]:
 def _macro_info(path: Path) -> dict[str, Any]:
     """Name and description from ``metadata.json`` of a .macro (a zip); only that member is read."""
     info: dict[str, Any] = {"file": path.name, "path": str(path), "size": path.stat().st_size}
+    if path.name.endswith(macros.SUFFIX):
+        info["kind"] = "graph"
+        try:
+            fragment = macros.load(path)
+            info.update(
+                name=fragment.graph.name,
+                nodes=[(n.id, n.type) for n in fragment.graph.nodes],
+                inputs=fragment.inputs,
+                output=fragment.output,
+            )
+        except GaeaError as exc:
+            info["note"] = exc.message
+        return info
+    info["kind"] = "native"
     try:
         with zipfile.ZipFile(path) as archive_:
-            member = next((n for n in archive_.namelist() if n.lower().endswith("metadata.json")), None)
-            if member is None or archive_.getinfo(member).file_size > 1_000_000:
-                return {**info, "note": "no metadata.json"}
-            meta = json.loads(archive_.read(member).decode("utf-8-sig"))
-    except (OSError, ValueError, zipfile.BadZipFile, KeyError):
+            members = [entry for entry in archive_.infolist() if entry.filename.casefold() == "metadata.json"]
+            payload = [entry for entry in archive_.infolist() if entry.filename.casefold() == "data.bin"]
+            if len(members) != 1 or members[0].file_size > 1_000_000:
+                return {**info, "note": "expected one metadata.json up to 1 MB"}
+            if len(payload) != 1 or not payload[0].file_size:
+                info["note"] = "expected one nonempty data.bin"
+            meta = json.loads(archive_.read(members[0]).decode("utf-8-sig"))
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, KeyError, RecursionError):
         return {**info, "note": "not a zip with metadata.json"}
     if isinstance(meta, dict):
         lower = {str(k).lower(): v for k, v in meta.items()}
-        for key in ("name", "description", "author", "version", "category"):
+        deps = lower.get("dependentmacros") or []
+        if isinstance(deps, dict):
+            deps = deps.get("$values", [])
+        if isinstance(deps, list) and all(isinstance(d, str) for d in deps):
+            info["dependencies"] = deps
+        else:
+            info["note"] = "invalid DependentMacros"
+        for key in ("id", "gaeaversion", "name", "description", "author", "version", "category"):
             if isinstance(lower.get(key), str | int | float):
                 info[key] = lower[key]
+    if not info.get("id") or not info.get("name"):
+        info["note"] = "expected Id and Name in metadata.json"
     return info
+
+
+def inspect_macro(path: str) -> str:
+    source = Path(path.strip().strip('"'))
+    if not source.is_file() or not source.name.lower().endswith((".macro", macros.SUFFIX)):
+        raise GaeaError("file_not_found", "Pass a .macro or .graph.json path")
+    info = _macro_info(source)
+    if info["kind"] == "native":
+        folder = _macro_dirs(get_config())[1]
+        installed = {
+            row.get("id") for item in folder.glob("*.macro") if not (row := _macro_info(item)).get("note")
+        }
+        info["missing_dependencies"] = [d for d in info.get("dependencies", []) if d not in installed]
+        info["in_gaea_folder"] = source.resolve().parent == folder.resolve()
+    return to_json(info)
 
 
 def list_macros(detail: bool) -> str:
@@ -398,7 +441,8 @@ def list_macros(detail: bool) -> str:
         _macro_info(p)
         for folder in _macro_dirs(cfg)
         if folder.is_dir()
-        for p in sorted(folder.glob("*.macro"))
+        for p in sorted([*folder.glob("*.macro"), *folder.glob("*" + macros.SUFFIX)])
+        if p.is_file()
     ]
     if detail:
         return to_json(rows)
@@ -416,13 +460,18 @@ def install_macro(path: str) -> str:
     source = Path(path.strip().strip('"'))
     if source.suffix.lower() != ".macro" or not source.is_file():
         raise GaeaError("file_not_found", f"{source} is not an existing .macro file", "pass the .macro path")
+    info = _macro_info(source)
+    if info.get("note"):
+        raise GaeaError("bad_macro", info["note"])
     folder = cfg.workspace / MACRO_DIR
     target = folder / source.name
+    if not cfg.is_allowed(target) or target.resolve().parent != cfg.workspace.resolve() / MACRO_DIR:
+        raise GaeaError("bad_path", "Use a local macro directory")
     if target.exists():
         raise GaeaError("macro_exists", f"{target} already exists", "rename the file, or archive the old one")
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, target)
-    info = _macro_info(target)
+    with source.open("rb") as src, target.open("xb") as dest:
+        shutil.copyfileobj(src, dest)
     return reply(
         [
             f"installed: {target}" + (f" ({info['name']})" if info.get("name") else ""),
@@ -710,6 +759,8 @@ def manage_files(
         return open_in_gaea(target)
     if action == "save_as_preset":
         return save_as_preset(target, name)
+    if action == "inspect_macro":
+        return inspect_macro(target)
     if action == "install_macro":
         return install_macro(target)
     if action in ("pin", "unpin"):
@@ -730,7 +781,8 @@ def register(mcp: MCPServer) -> None:
             FilesAction,
             Field(
                 description="list | versions | restore | rename | archive | unarchive | open_in_gaea | "
-                "open_folder | save_as_preset | list_macros | install_macro | sandbox_list | pin | unpin | "
+                "open_folder | save_as_preset | list_macros | inspect_macro | install_macro | "
+                "sandbox_list | pin | unpin | "
                 "promote | sandbox_clean | sandbox_size | allow_folder"
             ),
         ],

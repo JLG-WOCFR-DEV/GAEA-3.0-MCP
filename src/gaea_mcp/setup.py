@@ -44,7 +44,7 @@ from .core.serializer import read_terrain
 log = logging.getLogger("gaea_mcp.setup")
 
 FORMAT = 1
-SETUP_VERSION = 4  # 2.1: aliases, coverage and parameter ranges
+SETUP_VERSION = 5  # 2.2: label-matched params, homonyms and Mixer 15 layers
 UNMAPPED_NAME = "unmapped.json"
 
 # JSON key -> GUI name where the two differ by more than spaces and case.
@@ -735,6 +735,18 @@ def apply_g3_schema(
         props = schema["nodes"].get(name, {}).get("params", {})
         info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
         matched_gui = gui_names(props, info)
+        labels = {norm(p.name): p.name for p in info.params} if info else {}
+        for key, prop in props.items():
+            label = prop.get("label", key)
+            if name == "Render" and key == "GITraceQuality":
+                label = "GI Ray Quality"
+            if norm(label) not in labels:
+                continue
+            gui = labels[norm(label)]
+            facts = node["params"].setdefault(key, _schema_param(prop, gui, None))
+            facts["gui"] = gui
+            if "label" in prop:
+                facts["label"] = prop["label"]
         for key, facts in node["params"].items():
             prop = props.get(key, {})
             if not facts.get("gui") and key in matched_gui:

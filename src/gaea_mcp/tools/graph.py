@@ -20,6 +20,7 @@ from pydantic import Field
 from ..config import get_config
 from ..core import features as ft
 from ..core import graph as g
+from ..core import graph_ops as ops
 from ..core import views
 from ..core.errors import GaeaError
 from ..core.sandbox import children_of, parent_of, resolve_terrain, split_version
@@ -27,6 +28,7 @@ from ..core.serializer import f32
 from ..core.skeleton import asset, nodes
 from ..core.templates import get_templates
 from ..strict import make_strict
+from . import macros
 from .common import guard, need, open_terrain, reply, save
 
 GraphAction = Literal[
@@ -39,6 +41,19 @@ GraphAction = Literal[
     "insert_between",
     "set_param",
     "auto_layout",
+    "list_tabs",
+    "add_tab",
+    "rename_tab",
+    "move_to_tab",
+    "rename_group",
+    "ungroup",
+    "set_position",
+    "lock_preview",
+    "set_underlay",
+    "ignore_underlay",
+    "copy_properties",
+    "save_macro",
+    "insert_macro",
     "undo",
     "redo",
     "bypass",
@@ -227,7 +242,47 @@ def edit_graph(
     warnings: list[str] = []
     done: str
 
-    if action == "add_node":
+    if action == "list_tabs":
+        return reply(ops.tab_lines(doc))
+    if action == "save_macro":
+        saved = macros.capture(doc, need(name, "name", action), need(members, "nodes", action), from_port)
+        return reply([f"saved graph macro: {saved}"])
+    if action == "insert_macro":
+        done = macros.insert(doc, need(name, "name", action), node, to, from_port, to_port, warnings)
+    elif action in ("add_tab", "rename_tab"):
+        done = ops.name_tab(
+            doc, need(name, "name", action), need(node, "node", action) if action == "rename_tab" else None
+        )
+    elif action == "move_to_tab":
+        refs = members if members is not None else [need(node, "node", action)]
+        done = ops.move_to_tab(doc, refs, need(name, "name", action))
+    elif action in ("ungroup", "rename_group"):
+        group = str(need(node, "node", action))
+        groups = asset(doc)["Terrain"]["Groups"]
+        if group not in groups:
+            raise GaeaError("unknown_group", f"No group with id {group}")
+        if action == "ungroup":
+            del groups[group]
+            done = f"removed group {group}, kept its nodes"
+        else:
+            ft.edit_group(doc, int(group), name=need(name, "name", action))
+            done = f"renamed group {group} to {name!r}"
+    elif action == "set_position":
+        done = ops.position_node(
+            g.find_node(doc, need(node, "node", action)), need(position, "position", action)
+        )
+    elif action == "copy_properties":
+        done = ops.copy_properties(
+            g.find_node(doc, need(node, "node", action)), g.find_node(doc, need(to, "to", action))
+        )
+    elif action in ("lock_preview", "set_underlay", "ignore_underlay"):
+        ident = g.find_node(doc, need(node, "node", action))["Id"]
+        if action == "ignore_underlay":
+            ft._set_tail(doc, ident, "IgnoreUnderlay", True if on else None, templates)
+            done = f"{ident} IgnoreUnderlay {on}"
+        else:
+            done = ops.preview(doc, ident, action, on)
+    elif action == "add_node":
         template = g.lookup_template(templates, need(type, "type", action))
         new, warnings = g.create_node(doc, template, params, name=name)
         done = f"added {views.label(new)}"
@@ -322,10 +377,10 @@ def register(mcp: MCPServer) -> None:
         ],
         node: Annotated[
             int | str | None,
-            Field(description="node id or name: the target; for connect/insert_between/add_node the source"),
+            Field(description="node, old tab name/index, group id or insert_macro source"),
         ] = None,
         to: Annotated[
-            int | str | None, Field(description="connect / insert_between: the consumer node")
+            int | str | None, Field(description="consumer or copy_properties target of same type")
         ] = None,
         type: Annotated[  # noqa: A002
             str | None,
@@ -342,7 +397,7 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         name: Annotated[
             str | None,
-            Field(max_length=80, description="name of the new node, group or note; rename: new name"),
+            Field(max_length=80, description="new name, destination tab or workspace graph macro name"),
         ] = None,
         from_port: Annotated[str | None, Field(max_length=40, description="default: primary output")] = None,
         to_port: Annotated[str | None, Field(max_length=40, description="default: primary input")] = None,
@@ -353,12 +408,18 @@ def register(mcp: MCPServer) -> None:
                 description="project or full folder; default: sandbox, or next to an outside file",
             ),
         ] = None,
-        on: Annotated[bool, Field(description="bypass, bookmark: false switches it off again")] = True,
+        on: Annotated[
+            bool, Field(description="false disables bypass, bookmark, lock_preview or underlay")
+        ] = True,
         shape: Annotated[
             Literal["Standard", "Small", "Compact"] | None, Field(description="set_shape: node shape")
         ] = None,
         nodes: Annotated[  # noqa: F811 - the argument name the model sees
-            list[int | str] | None, Field(max_length=200, description="group: node ids or names")
+            list[int | str] | None,
+            Field(
+                max_length=200,
+                description="group, move_to_tab, save_macro (single output): node ids or names",
+            ),
         ] = None,
         text: Annotated[str | None, Field(max_length=4000, description="add_note: the text")] = None,
         order: Annotated[
@@ -367,12 +428,10 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         position: Annotated[
             list[float] | None,
-            Field(
-                min_length=2, max_length=2, description="add_note: [x, y]; default: above the node or graph"
-            ),
+            Field(min_length=2, max_length=2, description="add_note or set_position [x, y]"),
         ] = None,
     ) -> str:
-        """Edit a terrain graph (nodes, wires, parameters, layout, features); an edit saves a new version."""
+        """Versioned graph edits. save_macro stores nodes. insert_macro expands them with fresh IDs."""
         members = nodes
         return guard(
             "graph",

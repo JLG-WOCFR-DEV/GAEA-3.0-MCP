@@ -374,6 +374,8 @@ def load_catalog(cfg: Config | None = None) -> Catalog:
         for gui, native in ALIASES.items():
             if gui in catalog.nodes:
                 catalog._by_key.setdefault(norm(native), gui)
+            elif native in catalog.nodes:
+                catalog._by_key.setdefault(norm(gui), native)
     expected = EXPECTED_NODE_COUNTS.get(cfg.major)
     if expected and len(catalog.nodes) != expected:
         log.warning("%s has %d nodes, expected %d", cfg.nodes_json.name, len(catalog.nodes), expected)

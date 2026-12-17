@@ -99,6 +99,14 @@ def _node_json(node: Node) -> dict[str, Any]:
     ]
     gui_keys = set()
     for param in out["params"]:
+        if choices := template.ambiguous.get(norm(param["name"])):
+            param["choose_key"] = list(choices)
+            param["options"] = {
+                key: {k: v for k, v in template.params[key].items() if k in ("range", "type", "enum")}
+                for key in choices
+            }
+            gui_keys.update(choices)
+            continue
         key = template.key(param["name"])
         if key:
             param["key"] = key
@@ -111,6 +119,15 @@ def _node_json(node: Node) -> dict[str, Any]:
                 param["range_kind"] = "slider"
             if "enum" in facts:
                 param["enum"] = facts["enum"]
+    if template.name == "Mixer":
+        from ..core.graph import BLEND_MODES, MIXER_LAYER_TYPES, MIXER_LAYERS
+
+        out["layers"] = {
+            "count_max": MIXER_LAYERS,
+            "syntax": "Layer1 .. Layer15",
+            "fields": MIXER_LAYER_TYPES,
+            "blend_modes": BLEND_MODES,
+        }
     extra = [k for k in template.param_keys if k not in gui_keys]
     if extra:
         out["keys_without_gui_name"] = extra
@@ -139,7 +156,7 @@ def _describe_node(node: Node) -> list[str]:
             head += f" Saved as {template.name}."
         ports = ", ".join(f"{name} ({kind})" for name, kind in template.ports)
         known = sum(1 for p in node.params if template.key(p.name))
-        tail = f"Ports: {ports}. {known} of {len(node.params)} params settable (detail=true: JSON keys)."
+        tail = f"Ports: {ports}. {known} of {len(node.params)} direct keys (detail=true for choices)."
     return [head, *(lines or ["(no parameters)"]), _clip(tail, 400)]
 
 

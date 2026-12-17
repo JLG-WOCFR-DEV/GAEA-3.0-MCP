@@ -71,6 +71,10 @@ def param_info(template: NodeTemplate, name: str) -> ParamInfo:
         enums = tuple(facts.get("enum", ())) or (param.enum if param else ())
         bounds = tuple(facts["range"]) if "range" in facts else None
         return ParamInfo(key, True, kind, enums, gui, bounds)
+    if choices := template.ambiguous.get(norm(name)):
+        raise GaeaError(
+            "ambiguous_param", f"{template.name}.{name} has multiple keys", "specify " + " / ".join(choices)
+        )
     guess = template.candidates.get(norm(name))
     if guess is not None:
         gui, key = guess
@@ -179,4 +183,6 @@ def node_rank(template: NodeTemplate) -> Callable[[str], float]:
     tail = [key for key in template.key_order if key not in template.param_keys]
     for index, key in enumerate(tail):
         rank.setdefault(key, len(order) + index)
+    for key in ("GraphIndex", "CustomColor", "IgnoreUnderlay", "OverrideResolution", "IsLocked"):
+        rank.setdefault(key, rank.get("Ports", len(rank)) - 0.5)
     return lambda key: -1 if key == "$type" else rank.get(key, len(order) - 0.5)

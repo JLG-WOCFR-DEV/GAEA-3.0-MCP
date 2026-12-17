@@ -21,6 +21,7 @@ from typing import Any
 # Help.json display names differ from the classes saved in .terrain files.
 ALIASES = {"Flow": "FlowMap", "Math": "MathX"}
 DISPLAY_NAMES = {native: gui for gui, native in ALIASES.items()}
+ALIASES["TriplanarDisplace"] = "TriplanarDisplacement"
 UNAVAILABLE = {
     "CutNoise": "Swarm 3.0.0.3000 rejects CutNoise. Bake the noise in Gaea and use Import.",
     "FileSequence": "Swarm rejects FileSequence. Use Import with the path to one specific frame.",
