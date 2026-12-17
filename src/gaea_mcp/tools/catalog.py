@@ -15,8 +15,10 @@ from urllib.parse import unquote
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+from ..config import get_config
 from ..core.catalog import MODIFIERS, Catalog, Example, Node, get_catalog, norm
 from ..core.errors import GaeaError
+from ..core.g3compat import UNAVAILABLE
 from ..core.recipes import get_preset, load_presets
 from ..core.templates import NodeTemplate, Templates, get_templates
 from ..strict import make_strict
@@ -74,9 +76,9 @@ def _list_nodes(cat: Catalog, search: str | None, limit: int | None) -> list[str
     return out
 
 
-def _template(node: Node) -> NodeTemplate | None:
+def _template(node: Node, templates: Templates | None = None) -> NodeTemplate | None:
     try:
-        return get_templates().nodes.get(node.name)
+        return (templates or get_templates()).resolve(node.name)
     except GaeaError:
         return None
 
@@ -85,21 +87,36 @@ def _node_json(node: Node) -> dict[str, Any]:
     """The node as JSON: GUI parameters plus, when Gaea-saved samples exist, ports and JSON keys."""
     out = node.as_dict()
     template = _template(node)
+    out["has_template"] = template is not None
     if template is None:
+        if get_config().major >= 3 and node.name in UNAVAILABLE:
+            out["note"] = UNAVAILABLE[node.name]
         return out
-    out["ports"] = [{"name": name, "type": kind} for name, kind in template.ports]
+    out["saved_type"] = template.name
+    out["ports"] = [
+        {"name": name, "type": kind, "display": template.port_display.get(name, name)}
+        for name, kind in template.ports
+    ]
     gui_keys = set()
     for param in out["params"]:
         key = template.key(param["name"])
         if key:
             param["key"] = key
             gui_keys.add(key)
+            facts = template.params[key]
+            if "range" in facts or "enum" in facts:
+                param["type"] = facts["type"]
+            if "range" in facts:
+                param["range"] = facts["range"]
+                param["range_kind"] = "slider"
+            if "enum" in facts:
+                param["enum"] = facts["enum"]
     extra = [k for k in template.param_keys if k not in gui_keys]
     if extra:
         out["keys_without_gui_name"] = extra
     if template.version is not None:
         out["version"] = template.version
-    out["note"] = 'A param without "key" has not been seen in a Gaea-saved file yet and cannot be set.'
+    out["note"] = "Keys without schema or sample evidence are unverified. Slider ranges are advisory."
     return out
 
 
@@ -114,10 +131,12 @@ def _describe_node(node: Node) -> list[str]:
     head = f"{node.name}: {_clip(node.description, 200)}"
     template = _template(node)
     if template is None:
-        tail = (
-            f"{len(node.params)} params (GUI names). No saved sample yet: ports unknown. detail=true: JSON."
-        )
+        tail = f"{len(node.params)} params. No template. detail=true: JSON."
+        if get_config().major >= 3:
+            tail = UNAVAILABLE.get(node.name, tail)
     else:
+        if template.name != node.name:
+            head += f" Saved as {template.name}."
         ports = ", ".join(f"{name} ({kind})" for name, kind in template.ports)
         known = sum(1 for p in node.params if template.key(p.name))
         tail = f"Ports: {ports}. {known} of {len(node.params)} params settable (detail=true: JSON keys)."
@@ -225,7 +244,17 @@ def register(mcp: MCPServer) -> None:
             if action == "list_nodes":
                 if detail:
                     found = cat.search_nodes(search)[: limit or 200]
-                    return _json([{"name": n.name, "description": n.description} for n in found])
+                    templates = get_templates()
+                    return _json(
+                        [
+                            {
+                                "name": n.name,
+                                "description": n.description,
+                                "has_template": _template(n, templates) is not None,
+                            }
+                            for n in found
+                        ]
+                    )
                 out = _list_nodes(cat, search, limit)
             elif action == "describe_node":
                 if not name:

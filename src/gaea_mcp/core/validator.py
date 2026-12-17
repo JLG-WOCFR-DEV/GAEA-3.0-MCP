@@ -24,7 +24,7 @@ from ..config import Config, get_config
 from .errors import GaeaError
 from .features import EXPORT_FORMATS, NODE_SIZES, RENDER_INTENTS
 from .graph import LOOP_NODES, edges, exports, node_kind, reach
-from .params import NUMERIC, param_info
+from .params import NUMERIC, coerce, param_info
 from .skeleton import asset, nodes
 from .templates import Templates, get_templates
 
@@ -219,6 +219,12 @@ def validate(
             continue
         kind, feeder = node_kind(target), node_kind(source)
         label = f"{target.get('Name')} ({target_id})"
+        if cfg.major >= 3 and kind == "TextureBaker" and to_port == "In" and feeder != "Mesher":
+            (error if target_id in needed else warn)(
+                "texture_baker_mesh",
+                f"{label} needs Mesher as input, received {feeder}",
+                "insert Mesher before TextureBaker",
+            )
         if kind == "Reseed" and to_port == "In":
             template = templates.nodes.get(feeder)
             if template is not None and not (template.key("Seed") or "seed" in template.candidates):
@@ -295,8 +301,13 @@ def _check_params(node: Mapping[str, Any], template: Any, label: str, error: Any
             warn("unverified_param", f"{label}: {key} is an unverified key (check it in Gaea)")
         have = _json_kind(value)
         if info.type in NUMERIC:
-            if have not in NUMERIC:
-                error("bad_value", f"{label}.{key}: {value!r} is not a number", "pass a number")
+            try:
+                coerce(info, value, label)
+            except GaeaError as exc:
+                error(exc.code, exc.message, exc.fix)
+            else:
+                if message := info.range_warning(value):
+                    warn("slider_range", f"{label}.{message}", "check the result in Gaea")
         elif info.type == "bool":
             if have != "bool":
                 error("bad_value", f"{label}.{key}: {value!r} is not true/false", "pass true or false")

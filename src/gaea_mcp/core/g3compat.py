@@ -18,6 +18,19 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+# Help.json display names differ from the classes saved in .terrain files.
+ALIASES = {"Flow": "FlowMap", "Math": "MathX"}
+DISPLAY_NAMES = {native: gui for gui, native in ALIASES.items()}
+UNAVAILABLE = {
+    "CutNoise": "Swarm 3.0.0.3000 rejects CutNoise. Bake the noise in Gaea and use Import.",
+    "FileSequence": "Swarm rejects FileSequence. Use Import with the path to one specific frame.",
+    "Pond": "Swarm rejects Pond. Use an imported heightfield or author the pond in Gaea.",
+    "SpectralEmbedder": "Swarm rejects this hidden node. Bake its result in Gaea and use Import.",
+    "Macro": "A Macro needs an installed definition and its ID. Use files list_macros and a saved graph.",
+    "MacroName": "This is a macro placeholder. Use a saved graph with a defined macro.",
+}
+
+
 # Gaea 2 type -> (Gaea 3 type, fixed parameters, Gaea 2 keys carried over, renamed keys)
 REWRITES: dict[str, tuple[str, dict[str, Any], tuple[str, ...], dict[str, str]]] = {
     "Autolevel": ("Adjust", {"Autolevel": True}, (), {}),

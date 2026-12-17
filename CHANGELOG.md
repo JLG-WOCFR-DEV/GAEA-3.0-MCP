@@ -2,6 +2,17 @@
 
 gaea-mcp — created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
 
+## 2.1.0 — 2026-12-17
+
+- Added Flow and Math by their catalog names and enabled TextureBaker with a Mesher input.
+  Corrected coverage from 167 to 170 of 176 catalog entries. The old count included off-catalog names.
+- Added 879 slider ranges from Gaea 3.0.0.3000, numeric validation and warnings for out-of-range values.
+  Setup refreshes the generated node data on first launch.
+- Reconciled Swarm reports with files on disk. Reports distinguish node time from export time,
+  ignore the terrain progress header and handle ambiguous names without inventing node IDs.
+- Added local integration coverage for the MCP transport, ten presets, two focused graphs and
+  validation of installed examples. See the development section of the README.
+
 ## 2.0.0 — 2026-12-16
 
 Gaea 3 support (tested with Gaea 3.0.0.3000 Pro); Gaea 2 keeps working as before.

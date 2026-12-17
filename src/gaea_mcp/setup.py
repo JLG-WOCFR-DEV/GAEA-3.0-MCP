@@ -2,12 +2,11 @@
 
 Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
 
-Nothing about Gaea's nodes is shipped with gaea-mcp. At server start this module reads the files of the
+At server start this module combines checked schema and baseline data with the files of the
 user's own install (``<Gaea>/Examples/*.terrain`` and ``Resources/Nodes.json`` for the GUI names),
 plus any Gaea-saved ``.terrain`` the user put into ``<data folder>/data/captures``, and writes the node
 data into ``<data folder>/data``. It runs in a background thread, again whenever the Gaea version (or
-this module's ``SETUP_VERSION``) changes. Nothing is guessed: a key is in the templates only when a
-Gaea-saved file contains it.
+this module's ``SETUP_VERSION``) changes.
 
 What is harvested
 - nodes: per ``$type`` the newest node ``Version``, its ports (name, type, order), every parameter key
@@ -38,12 +37,14 @@ from typing import Any
 from .config import GAEA_NOT_FOUND_FIX, Config, gaea_version, get_config
 from .core.catalog import Catalog, example_paths, load_catalog, norm, short_type
 from .core.errors import GaeaError
+from .core.g3compat import ALIASES as G3_ALIASES
+from .core.g3compat import DISPLAY_NAMES
 from .core.serializer import read_terrain
 
 log = logging.getLogger("gaea_mcp.setup")
 
 FORMAT = 1
-SETUP_VERSION = 3  # raise to make every install rebuild its node data (2: Gaea 3 port, port_display)
+SETUP_VERSION = 4  # 2.1: aliases, coverage and parameter ranges
 UNMAPPED_NAME = "unmapped.json"
 
 # JSON key -> GUI name where the two differ by more than spaces and case.
@@ -644,7 +645,7 @@ def _class_ports(cls: dict[str, Any]) -> tuple[list[list[str]], dict[str, str]]:
 
 def schema_template(name: str, cls: dict[str, Any], catalog: Catalog, tag: str) -> dict[str, Any] | None:
     """A node template made from a Gaea 3 node class alone (no saved file shows the type)."""
-    info = catalog.nodes.get(name)
+    info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
     if info is None or "ports" not in cls:
         return None
     gui = gui_names(cls["params"], info)
@@ -703,7 +704,7 @@ def apply_g3_schema(
             if "ports" in cls:
                 node["ports"], node["port_display"] = _class_ports(cls)
                 node.pop("port_variants", None)
-        info = catalog.nodes.get(name)
+        info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
         have = {norm(k) for k in params} | {norm(f.get("gui", "")) for f in params.values()}
         added: dict[str, dict[str, Any]] = {}
         for key, param in gui_names(props, info).items():
@@ -730,14 +731,57 @@ def apply_g3_schema(
             else:
                 guesses.pop(name, None)
         node["params"] = params
+    for name, node in data["nodes"].items():
+        props = schema["nodes"].get(name, {}).get("params", {})
+        info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
+        matched_gui = gui_names(props, info)
+        for key, facts in node["params"].items():
+            prop = props.get(key, {})
+            if not facts.get("gui") and key in matched_gui:
+                facts["gui"] = matched_gui[key].name
+            if "range" in prop:
+                # The serialized property wins over the GUI label, e.g. Trees.RainShadow is Single.
+                facts["range"] = prop["range"]
+                facts["type"] = facts["json"] = SCHEMA_KINDS[prop["type"]]
+            if prop.get("enum"):
+                facts["enum"] = prop["enum"]
+                facts["type"] = "enum"
     data["meta"]["schema"] = {
         "gaea_version": schema.get("gaea_version", ""),
         "keys_confirmed": confirmed,
         "baseline_keys_removed": removed,
         "node_types_made": made,
     }
-    unmapped["nodes_without_template"] = sorted(n for n in catalog.nodes if n not in data["nodes"])
-    unmapped["coverage"]["node_types_with_template"] = len(data["nodes"])
+    _g3_coverage(data["nodes"], catalog, unmapped)
+
+
+def _g3_coverage(nodes: dict, catalog: Catalog, unmapped: dict) -> None:
+    """Count catalog entries once, even when saved names differ or a class is undocumented."""
+    matched = {gui: gui if gui in nodes else G3_ALIASES.get(gui) for gui in catalog.nodes}
+    matched = {gui: name for gui, name in matched.items() if name in nodes}
+    unmapped["nodes_without_template"] = sorted(catalog.nodes.keys() - matched.keys())
+    unmapped["nodes_not_in_nodes_json"] = sorted(nodes.keys() - set(matched.values()))
+    unmapped["aliases"] = {gui: name for gui, name in matched.items() if name != gui}
+    without_gui = {}
+    mapped = total = ranges = 0
+    for gui, name in matched.items():
+        facts = nodes[name]["params"]
+        keys = {norm(k) for k in facts} | {norm(p.get("gui") or "") for p in facts.values()}
+        labels = {norm(p.name) for p in catalog.nodes[gui].params}
+        extra = [k for k, p in facts.items() if {norm(k), norm(p.get("gui") or "")}.isdisjoint(labels)]
+        if extra:
+            without_gui[name] = extra
+        total += len(catalog.nodes[gui].params)
+        mapped += sum(norm(p.name) in keys for p in catalog.nodes[gui].params)
+        ranges += sum("range" in p for p in facts.values())
+    unmapped["keys_without_gui"] = without_gui
+    unmapped["coverage"].update(
+        json_keys_without_gui_name=sum(map(len, without_gui.values())),
+        node_types_with_template=len(matched),
+        gui_params_with_key=mapped,
+        gui_params_of_templated_nodes=total,
+        numeric_ranges=ranges,
+    )
 
 
 def _major(version: str) -> int:

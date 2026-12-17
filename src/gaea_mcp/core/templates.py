@@ -2,8 +2,7 @@
 
 Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
 
-The file is harvested from Gaea-saved files only (the examples of the user's own Gaea install), so every
-``$type``, port and JSON key here was written by Gaea itself. Nothing in this module adds to it.
+Setup combines saved examples and captures with checked templates and Gaea 3 class metadata.
 
 Facts: a node is saved as ``$type``, its non-default parameters, then the keys of
 ``node_tail`` (``Id``, ``Version``, ``Name``, … ``Ports``, ``Modifiers``). A node type can exist in
@@ -87,10 +86,25 @@ class Templates:
     port_keys: tuple[str, ...]
     meta: Mapping[str, Any]
 
+    def resolve(self, name: str) -> NodeTemplate | None:
+        from .g3compat import ALIASES, UNAVAILABLE
+
+        if found := self.nodes.get(name):
+            return found
+        key = norm(name)
+        if known := next((t for n, t in self.nodes.items() if norm(n) == key), None):
+            return known
+        if str(self.meta.get("gaea_version", "")).startswith("3"):
+            for gui, native in ALIASES.items():
+                if key == norm(gui):
+                    return self.nodes.get(native)
+            for gui, hint in UNAVAILABLE.items():
+                if key == norm(gui):
+                    raise GaeaError("node_unsupported", f"No verified Gaea 3 template for {gui}", hint)
+        return None
+
     def node(self, name: str) -> NodeTemplate:
-        found = self.nodes.get(name) or next(
-            (t for n, t in self.nodes.items() if norm(n) == norm(name)), None
-        )
+        found = self.resolve(name)
         if found is None:
             from .g3compat import replacement
 

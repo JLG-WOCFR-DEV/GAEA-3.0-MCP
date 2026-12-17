@@ -19,6 +19,7 @@ from typing import Any
 
 from .catalog import Node, get_catalog, norm
 from .errors import GaeaError
+from .g3compat import DISPLAY_NAMES
 from .serializer import f32
 from .templates import NodeTemplate
 
@@ -34,6 +35,14 @@ class ParamInfo:
     type: str  # float | int | bool | enum | str | float2 | color | byte | list | object
     enum: tuple[str, ...] = ()
     gui: str | None = None
+    bounds: tuple[float, float] | None = None
+
+    def range_warning(self, value: int | float) -> str | None:
+        if self.bounds:
+            low, high = self.bounds
+            if not low <= value <= high:
+                return f"{self.key}={value} outside Gaea's slider range {low:g}..{high:g}"
+        return None
 
     def warning(self, kind: str) -> str | None:
         if self.verified:
@@ -43,7 +52,8 @@ class ParamInfo:
 
 def _catalog_node(template: NodeTemplate) -> Node | None:
     try:
-        return get_catalog().nodes.get(template.name)
+        nodes = get_catalog().nodes
+        return nodes.get(template.name) or nodes.get(DISPLAY_NAMES.get(template.name, ""))
     except GaeaError:
         return None
 
@@ -58,7 +68,9 @@ def param_info(template: NodeTemplate, name: str) -> ParamInfo:
         param = node.param(gui) if node and gui else None
         saved, shown = facts.get("json"), facts.get("type")
         kind = saved if saved in NUMERIC and shown in NUMERIC else (shown or saved or "str")
-        return ParamInfo(key, True, kind, param.enum if param else tuple(facts.get("enum", ())), gui)
+        enums = tuple(facts.get("enum", ())) or (param.enum if param else ())
+        bounds = tuple(facts["range"]) if "range" in facts else None
+        return ParamInfo(key, True, kind, enums, gui, bounds)
     guess = template.candidates.get(norm(name))
     if guess is not None:
         gui, key = guess
@@ -74,7 +86,9 @@ def param_info(template: NodeTemplate, name: str) -> ParamInfo:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    return (
+        isinstance(value, int | float) and not isinstance(value, bool) and abs(value) <= 3.4028234663852886e38
+    )
 
 
 def _parts(value: Any, names: tuple[str, ...]) -> list[float] | None:
@@ -97,8 +111,8 @@ def coerce(info: ParamInfo, value: Any, kind: str = "") -> Any:
             raise bad("a number")
         return f32(float(value))
     if info.type == "int":
-        if not _number(value) or float(value) != int(value):
-            raise bad("a whole number")
+        if not _number(value) or not -(2**31) <= value < 2**31 or value != int(value):
+            raise bad("a 32-bit whole number")
         return int(value)
     if info.type == "bool":
         if not isinstance(value, bool):
@@ -128,7 +142,7 @@ def coerce(info: ParamInfo, value: Any, kind: str = "") -> Any:
         return {"X": parts[0], "Y": parts[1]}
     if info.type == "color":
         parts = _parts(value, ("R", "G", "B"))
-        if parts is None:
+        if parts is None or any(not 0 <= v <= 1 for v in parts):
             raise bad("[r, g, b] with values 0..1")
         return {"R": parts[0], "G": parts[1], "B": parts[2]}
     raise GaeaError("param_not_settable", f"{kind}.{info.key} is a {info.type} value", "set it in Gaea's GUI")

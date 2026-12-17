@@ -37,9 +37,9 @@ from ..core.swarm import (
     check_resolution,
     find_log,
     get_manager,
+    job_progress,
     job_records,
     new_job_id,
-    parse_log,
 )
 from ..core.templates import get_templates
 from ..core.validator import check
@@ -162,7 +162,9 @@ def start_builds(
 ) -> str:
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
-    notes = [i.message for i in check(doc, cfg, for_build=True) if i.code == "unverified_param"]
+    notes = [
+        i.message for i in check(doc, cfg, for_build=True) if i.code in ("unverified_param", "slider_range")
+    ]
     own = bd.resolution(doc)
     swarm_resolution: int | None  # what goes to --resolution; None = Swarm takes it from the file
     what = ""
@@ -238,7 +240,9 @@ def start_builds(
                 edited = copy.deepcopy(doc)
                 more = g.set_params(g.get_node(edited, target["Id"]), template, {name: value})
                 notes += more
-                check(edited, cfg, for_build=True)
+                for issue in check(edited, cfg, for_build=True):
+                    if issue.code == "slider_range" and issue.message not in notes:
+                        notes.append(issue.message)
                 label = f"{target['Name']}.{name}={views.show(value)}"
                 plans.append(
                     {"label": label, "seed": seed, "variables": dict(variables or {}), "doc": edited}
@@ -283,7 +287,7 @@ def _progress(job: Job) -> dict[str, Any]:
     if not found:
         return {}
     try:
-        return parse_log(found.read_text(encoding="utf-8-sig", errors="replace"))
+        return job_progress(job, found)
     except OSError:
         return {}
 
@@ -448,7 +452,17 @@ def read_jobs(
             f"{len(progress['nodes_built'])} nodes built: " + ", ".join(progress["nodes_built"])[:300]
         )
         slow = sorted(progress["exports"], key=lambda e: -e.get("ms", 0))[:6]
-        lines += [f"export {e['file']}: {e.get('ms', '?')} ms (node {e['node']} {e['name']})" for e in slow]
+        report = progress.get("swarm", {})
+        if "duration_ms" in report:
+            lines.append(f"Swarm duration: {report['duration_ms']:g} ms")
+        for entry in slow:
+            node_id = entry["node"]
+            source = f"{node_id} " if node_id is not None else ""
+            timing = f", export {entry['ms']} ms" if "ms" in entry else ""
+            if (ms := report.get("node_ms", {}).get(str(node_id))) is not None:
+                timing += f", node build {ms:g} ms"
+            status = "missing" if entry.get("written") is False else "export"
+            lines.append(f"{status} {entry['file']} (node {source}{entry['name']}{timing})")
         lines += [f"warning: {w[:200]}" for w in progress["warnings"][:3]]
         lines += [f"error: {e[:200]}" for e in progress["errors"][:3]]
     if found.crash_log:

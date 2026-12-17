@@ -92,6 +92,10 @@ def check_once(templates, name: str, folder: Path, every_input: bool) -> str:
         "exports": [{"node": "m", "filename": "Base", "format": "PNG16"}]
         + ([{"node": "x", "filename": "Node", "format": "PNG16"}] if has_out else []),
     }
+    if name == "TextureBaker":
+        # The primary input is a mesh. Limit the OBJ to a small grid even at draft resolution.
+        spec["nodes"].append({"id": "mesh", "type": "Mesher", "params": {"VerticesPerSide": 65}})
+        spec["edges"] = [{"from": "m", "to": "mesh"}, {"from": "mesh", "to": "x"}]
     try:
         doc = from_spec(spec, templates)
     except GaeaError as exc:
@@ -108,6 +112,8 @@ def check_once(templates, name: str, folder: Path, every_input: bool) -> str:
         return f"report: {report.get('result')}, {report.get('node_failures')} node failures"
     if name not in built:
         return "not built as " + name + (f" (built: {', '.join(sorted(built))})" if built else "")
+    if name == "TextureBaker" and not any(p.name.endswith("_Normals.png") for p in result.outputs):
+        return "missing baked normals"
     if not result.outputs:
         return "no outputs"
     return "ok"

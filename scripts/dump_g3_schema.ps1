@@ -30,6 +30,13 @@ foreach ($t in ($types | Where-Object { $_.IsClass -and -not $_.IsAbstract -and 
             $u = [Nullable]::GetUnderlyingType($pt); if ($u) { $pt = $u }
             $entry = [ordered]@{ type = $pt.Name }
             if ($pt.IsEnum) { $entry.enum = @([Enum]::GetNames($pt)) }
+            if ($pt.Name -in 'Single','Double','Int32') {
+                $attr = $p.GetCustomAttributes($true) | Where-Object { $_.GetType().Name -eq "ParameterAttribute" } | Select-Object -First 1
+                if ($attr -and $attr.Min -lt $attr.Max) {
+                    $entry.range = @([double]$attr.Min, [double]$attr.Max)
+                    if ($attr.ParameterType.ToString() -eq 'Seed') { $entry.seed = $true }
+                }
+            }
             $params[$p.Name] = $entry
         }
     }

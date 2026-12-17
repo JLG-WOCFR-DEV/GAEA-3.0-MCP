@@ -202,6 +202,14 @@ def build_copy(terrain: Path, buildpath: Path) -> Path:
     return target
 
 
+def _milliseconds(text: str) -> float | None:
+    match = re.fullmatch(r"(\d+):(\d{2}):(\d{2}(?:[.,]\d+)?)", text)
+    if not match:
+        return None
+    h, m, s = match.groups()
+    return round((int(h) * 3600 + int(m) * 60 + float(s.replace(",", "."))) * 1000, 3)
+
+
 def read_report(buildpath: Path) -> dict[str, Any]:
     """Gaea 3's ``report.txt``: ``{"result": "Success", "node_failures": 0, "exports": 6, "nodes": {}}``."""
     text = _read(buildpath / REPORT_FILE)
@@ -215,8 +223,13 @@ def read_report(buildpath: Path) -> dict[str, Any]:
             out["node_failures"] = int(value)
         elif key == "Export completion events" and value.isdigit():
             out["exports"] = int(value)
+        elif key == "Duration" and (ms := _milliseconds(value)) is not None:
+            out["duration_ms"] = ms
         elif key.isdigit() and " - " in value:
-            out["nodes"][key] = value.split(" - ")[0]
+            name, _, elapsed = value.rpartition(" - ")
+            out["nodes"][key] = name
+            if (ms := _milliseconds(elapsed)) is not None:
+                out.setdefault("node_ms", {})[key] = ms
     return out
 
 
@@ -270,7 +283,10 @@ def parse_log(text: str) -> dict[str, Any]:
     Reads Gaea 2's log (``[hh:mm:ss] INF [id] Name - Build Finished``) and Gaea 3's console output
     (``Building Name...``, ``Exporting Name - file...``, no node ids).
     """
-    if any(G3_BUILDING.match(line.strip()) for line in text.splitlines()):
+    if any(
+        G3_BUILDING.match(line.strip()) or line.strip().startswith("Gaea Build Swarm 3")
+        for line in text.splitlines()
+    ):
         return _parse_console(text)
     nodes: dict[str, str] = {}
     exports: list[dict[str, Any]] = []
@@ -309,18 +325,57 @@ def _parse_console(text: str) -> dict[str, Any]:
     exports: list[dict[str, Any]] = []
     errors: list[str] = []
     last = ""
+    warnings: list[str] = []
+    header_seen = False
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
             continue
         last = line
         if match := G3_BUILDING.match(line):
+            if line == "Building terrain..." and not header_seen and not built:
+                header_seen = True
+                continue
             built.append(match.group(1))
         elif match := G3_EXPORTING.match(line):
             exports.append({"node": None, "name": match.group(1), "file": match.group(2)})
-        elif any(mark in line.lower() for mark in FAILURE_MARKS) or "exception" in line.lower():
+        elif line.lower().startswith("warning:"):
+            warnings.append(line)
+        elif (
+            line.lower().startswith("error:")
+            or any(mark in line.lower() for mark in FAILURE_MARKS)
+            or re.match(r"^(?:[\w.]+\.)?\w*Exception:", line)
+        ):
             errors.append(line)
-    return {"nodes_built": built, "exports": exports, "warnings": [], "errors": errors, "last": last}
+    return {"nodes_built": built, "exports": exports, "warnings": warnings, "errors": errors, "last": last}
+
+
+def job_progress(job: Job, path: Path) -> dict[str, Any]:
+    """Use the job's own report for completed nodes. Console export lines are only announcements."""
+    progress = parse_log(_read(path))
+    if path.name != CONSOLE_FILE or job.state in ACTIVE:
+        return progress
+    report = read_report(Path(job.buildpath))
+    progress["swarm"] = report
+    nodes = report["nodes"]
+    if nodes:
+        progress["nodes_built"] = [f"{i} {name}" for i, name in nodes.items()]
+    outputs = {Path(p).name.casefold() for p in job.outputs if Path(p).is_file()}
+    for entry in progress["exports"]:
+        # A custom node label can itself contain " - ". Reconcile against the full report name.
+        raw = f"{entry['name']} - {entry['file']}"
+        candidates = {name for name in nodes.values() if raw.startswith(name + " - ")}
+        if candidates:
+            exact = [name for name in candidates if raw[len(name) + 3 :].casefold() in outputs]
+            label = exact[0] if len(exact) == 1 else max(candidates, key=len)
+            entry.update(name=label, file=raw[len(label) + 3 :])
+        ids = [i for i, name in nodes.items() if name == entry["name"]]
+        if len(ids) == 1:
+            entry["node"] = int(ids[0])
+        entry["written"] = Path(entry["file"]).name.casefold() in outputs
+        if not entry["written"]:
+            progress["warnings"].append(f"Announced export missing on disk: {entry['file']}")
+    return progress
 
 
 def list_outputs(buildpath: Path, since: float = 0.0) -> list[Path]:
@@ -487,6 +542,10 @@ class JobManager:
             ][:10]
         if g3:
             report = read_report(buildpath)
+            if found:
+                job.failure_lines = list(
+                    dict.fromkeys(parse_log(_read(found))["errors"] + job.failure_lines)
+                )[:10]
             if report.get("result") not in (None, "Success"):
                 job.failure_lines.insert(0, f"report.txt: Result: {report['result']}")
             if report.get("node_failures"):
@@ -494,6 +553,14 @@ class JobManager:
             if job.exit_code == 3:
                 job.failure_lines.insert(0, "Swarm exit 3: this operation needs a higher Gaea edition")
         crashes = _new_logs(cfg.gaea_path / "Data" / "Logs", "CRASH_SWARM_*.txt", job.started)
+        # A concurrent Swarm process may crash in the shared log directory.
+        if (
+            g3
+            and job.exit_code == 0
+            and report.get("result") == "Success"
+            and not report.get("node_failures")
+        ):
+            crashes = [p for p in crashes if str(terrain).casefold() in _read(p).casefold()]
         job.crash_log = str(crashes[-1]) if crashes else None
         if job.cancel:
             job.state, job.message = "cancelled", "cancelled; Swarm was stopped"

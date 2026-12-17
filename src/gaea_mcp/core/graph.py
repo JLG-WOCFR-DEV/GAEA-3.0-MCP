@@ -120,6 +120,12 @@ def find_node(doc: dict[str, Any], ref: int | str) -> dict[str, Any]:
     named = [n for n in table.values() if norm(str(n.get("Name", ""))) == norm(str(ref))]
     if not named:
         named = [n for n in table.values() if norm(node_kind(n)) == norm(str(ref))]
+    if not named and is_gaea3(doc):
+        from .g3compat import ALIASES
+
+        native = next((name for gui, name in ALIASES.items() if norm(gui) == norm(str(ref))), None)
+        if native:
+            named = [n for n in table.values() if node_kind(n) == native]
     if len(named) == 1:
         return named[0]
     if not named:
@@ -135,7 +141,11 @@ def find_node(doc: dict[str, Any], ref: int | str) -> dict[str, Any]:
 def lookup_template(templates: Templates | Mapping[str, NodeTemplate], name: str) -> NodeTemplate:
     """The template of a node type; an unknown name is answered with the 5 closest real names."""
     table = templates.nodes if isinstance(templates, Templates) else templates
-    found = table.get(name) or next((t for n, t in table.items() if norm(n) == norm(name)), None)
+    found = (
+        templates.resolve(name)
+        if isinstance(templates, Templates)
+        else (table.get(name) or next((t for n, t in table.items() if norm(n) == norm(name)), None))
+    )
     if found is None:
         from .g3compat import replacement
 
@@ -244,6 +254,14 @@ def set_param(doc: dict[str, Any], node_id: int, template: NodeTemplate, name: s
 def find_port(node: dict[str, Any], name: str, want: str) -> dict[str, Any]:
     ports = node["Ports"]["$values"]
     port = next((p for p in ports if p["Name"].lower() == name.lower()), None)
+    if port is None:
+        shown = [
+            p
+            for p in ports
+            if want in p["Type"] and str(p.get("DisplayName", "")).casefold() == name.casefold()
+        ]
+        if len(shown) == 1 and name:
+            port = shown[0]
     names = ", ".join(p["Name"] for p in ports if want in p["Type"])
     if port is None:
         raise GaeaError("unknown_port", f"{node['Name']} has no port {name!r}", f"{want} ports: {names}")

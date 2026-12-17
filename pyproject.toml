@@ -1,6 +1,6 @@
 [project]
 name = "gaea-mcp"
-version = "2.0.0"
+version = "2.1.0"
 description = "MCP server for QuadSpinner Gaea 3 and Gaea 2: reads and writes .terrain files and runs headless builds."
 readme = "README.md"
 license = "MIT"
@@ -36,7 +36,7 @@ build-backend = "hatchling.build"
 packages = ["src/gaea_mcp"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
+include = ["src", "tests", "scripts", "examples", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

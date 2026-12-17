@@ -20,6 +20,11 @@ def main(source: str) -> None:
         "gaea_version": raw["gaea_version"],
         "source": raw["source"],
     }
+    # Constructors randomize seed defaults. Never publish an arbitrary seed as a fixed default.
+    for node in raw["nodes"].values():
+        for key, prop in node["params"].items():
+            if prop.get("seed") or key.endswith("Seed"):
+                prop.pop("default", None)
     lines = ["{"] + [f" {json.dumps(k)}: {json.dumps(v)}," for k, v in head.items()] + [' "nodes": {']
     items = list(raw["nodes"].items())
     for index, (name, entry) in enumerate(items):

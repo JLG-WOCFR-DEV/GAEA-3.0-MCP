@@ -368,6 +368,12 @@ def load_catalog(cfg: Config | None = None) -> Catalog:
     except OSError as exc:
         raise GaeaError("nodes_json_missing", f"Cannot read {cfg.nodes_json}", "run gaea doctor") from exc
     catalog = Catalog(nodes=parse_nodes(raw), examples_dir=cfg.examples_dir)
+    if cfg.major >= 3:
+        from .g3compat import ALIASES
+
+        for gui, native in ALIASES.items():
+            if gui in catalog.nodes:
+                catalog._by_key.setdefault(norm(native), gui)
     expected = EXPECTED_NODE_COUNTS.get(cfg.major)
     if expected and len(catalog.nodes) != expected:
         log.warning("%s has %d nodes, expected %d", cfg.nodes_json.name, len(catalog.nodes), expected)

@@ -263,6 +263,7 @@ def test_report_and_console_are_read(tmp_path: Path) -> None:
     report = swarm.read_report(tmp_path)
     assert report == {
         "nodes": {"101": "Mountain", "102": "Erosion2"},
+        "node_ms": {"101": 1600.0, "102": 2100.0},
         "result": "Success",
         "node_failures": 0,
         "exports": 2,

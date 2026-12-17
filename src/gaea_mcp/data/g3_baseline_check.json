@@ -91,13 +91,14 @@
   "Fuzz": "ok",
   "Macro": "report: Success, 1 node failures",
   "MacroPort": "ok",
+  "MathX": "ok",
   "Pond": "exit 1",
   "RGB": "ok",
   "Road": "ok",
   "Rockfield": "ok",
   "SRivers": "ok",
   "SpectralEmbedder": "exit 1",
-  "TextureBaker": "report: Success, 1 node failures",
+  "TextureBaker": "ok",
   "TileInput": "ok",
   "Vector": "ok"
  }

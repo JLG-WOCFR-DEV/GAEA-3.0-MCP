@@ -19,7 +19,7 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.0.0** ([changelog](CHANGELOG.md)) · MIT
+**Version 2.1.0** ([changelog](CHANGELOG.md)) · MIT
 
 Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com. Gaea 3 port: JLG-WOCFR-DEV
 ([fork](https://github.com/JLG-WOCFR-DEV/gaea-mcp)); see [Gaea 3](#gaea-3) below.
@@ -280,12 +280,21 @@ What changes with Gaea 3 (3.0.0.3000 Pro, every point below checked with test bu
 - **File format.** New terrains use Gaea 3's layout: the nested `BuildDefinition` (`Sizing`, `Tiles`,
   `Output`…), `Directives` on every node, `DisplayName` on ports. Build settings keep their Gaea 2 names
   in the tools (`Resolution`, `NumberOfTiles`…) and are written where Gaea 3 keeps them.
-- **Node data.** Gaea 3's examples use only 80 of its 176 node types. The rest comes from two sources,
-  each kept only for the node types a Gaea 3 Swarm build accepted (`scripts/check_g3_baseline.py`):
-  the Gaea 2 facts shipped with the server, trimmed to the keys and ports of the Gaea 3 node class; and
-  the node classes of `Gaea.Nodes.dll` (`data/g3_node_schema.json`, made by
-  `scripts/dump_g3_schema.ps1`), which also confirm about 500 parameter keys no example saves.
-  Result: **169 of 176 node types**.
+- **Node data.** On 3.0.0.3000 Pro with 37 examples and no local captures, **170 of 176 catalog
+  entries** resolve to templates. This counts catalog names once and excludes the extra class `Edge`.
+  The server combines saved examples with baseline templates and class metadata checked using
+  `scripts/check_g3_baseline.py`. Coverage measures available templates. Each node may need a
+  specific input graph, asset or license.
+- **Names and ports.** Use `Flow` or `FlowMap`, and `Math` or `MathX`. A wire to the Math input
+  `a` is saved as `In`. For baked normals, connect Mountain → Mesher → TextureBaker. Set
+  `Mesher.VerticesPerSide` to 65 for a small test mesh. Check `jobs outputs` for the OBJ and normals.
+- **Parameters.** `catalog describe_node name=Mountain detail=true` exposes saved keys and slider
+  ranges. Setup reads 879 numeric ranges from the shipped metadata. The validator warns outside
+  a slider range and keeps the value, including large seeds found in Gaea examples. It rejects
+  non-finite numbers, integers outside Int32, fractional integers and invalid RGB components.
+- **Reports.** `jobs report detail=true` includes the Swarm result, node IDs, compute times in
+  milliseconds and a `written` flag for each announced file. A missing file triggers a warning.
+  Swarm may announce a generic output for TextureBaker and write only the normals and mesh.
 - **Gaea 2 nodes in specs and presets** are rewritten (`core/g3compat.py`, reported as warnings):
   SatMap → Colorize (SatMaps, the same gradient through Gaea's `LegacyIndexGuide.json`), Tint / CLUTer
   → Colorize, Autolevel → Adjust, File → Import, Thermal2 → Thermal, DuneSea → Sand. Gaea 2 keys a
@@ -309,10 +318,11 @@ Python 3.11 or newer (uv installs it for you).
 
 ## Known limits
 
-- **Gaea 3: 7 of 176 node types have no template**: Flow and Math (their class in `Gaea.Nodes.dll` has
-  another name), CutNoise, FileSequence, Pond, SpectralEmbedder and TextureBaker (a Swarm build of the
-  node fed by a Mountain fails). Macro and MacroName are not built either. Save a terrain that uses one
-  from Gaea into `<data folder>\data\captures` to teach it.
+- **Gaea 3 has six catalog entries without a verified template.** Swarm 3.0.0.3000 rejected the
+  test graphs for CutNoise, FileSequence, Pond and SpectralEmbedder during preparation. For one
+  frame of a sequence, use Import with the exact image path. Macro needs an installed definition.
+  MacroName has no matching standalone class. Saved captures can teach the server a file layout,
+  but Swarm must still support the node. Use `catalog list_nodes detail=true` to check availability.
   **Gaea 2: Object, TileInput and MacroPort are not supported**: no Gaea-saved sample exists to learn them from.
   To teach the server another node type, save a terrain that contains it from Gaea into
   `<data folder>\data\captures` and restart.
@@ -324,7 +334,7 @@ Python 3.11 or newer (uv installs it for you).
   `equalize_flat_input`).
 - **No live control of the open Gaea window**: the server works on files and headless builds. Open a
   result with `files open_in_gaea`.
-- Mixer: at most 4 layers. Parameter value ranges are not known: types and enum values are checked.
+- Mixer supports up to 4 layers. Parameter ranges are available for a subset of Gaea 3 settings.
   Parameters never seen in a saved file are accepted with an "unverified key" warning.
 - Swarm builds powers of two from 512 px up.
 - A photo is not turned into a height map: `create from_reference kind=photo` answers with a checklist.
@@ -362,6 +372,8 @@ Your data folder and settings are kept.
 ```powershell
 uv run pytest        # needs neither Gaea nor any Gaea file
 uv run ruff check .
+# Optional, Windows with licensed Gaea 3. Uses a temporary workspace and 12 real 512 px builds.
+uv run python scripts/check_g3_mcp.py
 ```
 
 ## License
