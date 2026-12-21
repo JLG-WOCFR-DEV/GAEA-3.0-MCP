@@ -2,6 +2,15 @@
 
 gaea-mcp — created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
 
+## 2.2.1 — 2026-12-21
+
+- Added `settings set_scale` for terrain width and relief in metres. `settings list` returns the
+  stored ratio and dimensions. Validation warns when the ratio disagrees with the dimensions.
+- Added optional `width_m` and `relief_m` to heightmap and DEM imports and graph specs.
+  Presets preserve scale. Portable macros retain the receiving terrain's dimensions.
+- Added scale round-trip tests and a real MCP scale edit before the alpine Swarm build.
+- Added the [roadmap in French](ROADMAP.md) with local acceptance criteria.
+
 ## 2.2.0 — 2026-12-17
 
 - **Parameters & aliases:** extracted `[Name]` labels from `Gaea.Nodes.dll` into `g3_node_schema.json`

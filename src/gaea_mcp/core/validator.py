@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..config import Config, get_config
+from . import scale
 from .errors import GaeaError
 from .features import EXPORT_FORMATS, NODE_SIZES, RENDER_INTENTS
 from .graph import LOOP_NODES, MIXER_LAYERS, MIXER_PORT, edges, exports, node_kind, reach
@@ -84,6 +85,9 @@ def validate(
         return [Issue("error", "bad_terrain", "The document has no Assets[0].Terrain.Nodes", "not a terrain")]
     if not isinstance(table, dict):
         return [Issue("error", "bad_terrain", "Terrain.Nodes is not an object", "not a terrain")]
+
+    if problem := scale.check(doc):
+        warn("terrain_scale", problem, "settings set_scale with width_m and relief_m")
 
     # -- nodes: identity, type, parameters, ports ------------------------------------------------
     for key, node in table.items():

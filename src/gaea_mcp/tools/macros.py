@@ -100,6 +100,9 @@ def capture(doc: dict[str, Any], name: str, refs: list[int | str], port: str | N
         asset(sub)["Terrain"].pop(field, None)
     asset(sub)["Automation"] = {}
     warnings: list[str] = []
+    # A reusable fragment inherits the destination scale.
+    for field in ("Width", "Height", "Ratio"):
+        asset(sub)["Terrain"].pop(field, None)
     data = g.to_spec(sub, get_templates(), clean_name(name), warnings)
     if warnings:
         raise GaeaError("bad_macro", "Cannot capture without data loss: " + " / ".join(warnings))

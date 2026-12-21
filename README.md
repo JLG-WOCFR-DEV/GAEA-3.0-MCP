@@ -19,7 +19,7 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.2.0** ([changelog](CHANGELOG.md)) · MIT
+**Version 2.2.1** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
 
 Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com. Gaea 3 port: JLG-WOCFR-DEV
 ([fork](https://github.com/JLG-WOCFR-DEV/gaea-mcp)); see [Gaea 3](#gaea-3) below.
@@ -262,7 +262,7 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `rename_group`, `ungroup`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `set_position`, `lock_preview`, `set_underlay`, `ignore_underlay`, `copy_properties`, `save_macro`, `insert_macro`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
 | `vars` | `list`, `add`, `set`, `bind`, `unbind`, `add_var_node`, `expose_knobs` | "Expose the Erosion2 duration of `alpine` as a variable called `age`." |
 | `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset` | "Apply the Unreal export preset to `alpine`." |
-| `settings` | `list`, `set_build`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
+| `settings` | `list`, `set_build`, `set_scale`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
 | `build` | `start`, `variations`, `sweep`, `region` | "Build `alpine` at 1024." |
 | `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `estimate` | "How long would `alpine` take at 4096?" |
 | `preview` | `image`, `stats` | "Show me the colour map of the last build." |
@@ -271,6 +271,24 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 
 There are also two MCP prompts, `terrain-from-text` and `terrain-from-image`, and the resources
 `gaea://node/{name}` and `gaea://example/{name}`.
+
+## Physical scale for LiDAR and DEMs
+
+Use `settings` with the following arguments to save a new terrain version at the measured scale.
+
+```json
+{"action":"set_scale","file":"canyon","width_m":4096,"relief_m":705.86,"detail":true}
+```
+
+Read back the values using `settings list detail=true` and check `scale`. Width is the horizontal
+extent of the square terrain in metres. Relief is the vertical span represented by normalized
+heights 0 through 1. Keep the elevation at 0 separately. Changing scale preserves pixel resolution,
+regions and profiles. Rebuild to update slope-dependent results.
+
+Use the same pair on `create from_heightmap`, `from_dem` or a non-photo `from_reference` import.
+For `create from_spec`, include both fields inside `spec`. Omit both to keep the default scale.
+Supply the extent after any crop. Saved presets keep a valid scale and inserted graph macros
+inherit their destination's scale.
 
 ## Gaea 3
 
@@ -291,7 +309,7 @@ What changes with Gaea 3 (3.0.0.3000 Pro, every point below checked with test bu
   `Mesher.VerticesPerSide` to 65 for a small test mesh. Check `jobs outputs` for the OBJ and normals.
 - **Parameters.** `catalog describe_node name=Mountain detail=true` exposes saved keys, slider
   ranges, and `choose_key` options when multiple saved keys share the same GUI label (such as
-  `Erosion2` `Discharge Angle`). Setup reads 879 numeric ranges and `[Name]` labels from the shipped
+  `Erosion2` `Discharge Angle`). Setup reads 917 numeric ranges and `[Name]` labels from the shipped
   metadata. The validator warns outside
   a slider range and keeps the value, including large seeds found in Gaea examples. It rejects
   non-finite numbers, integers outside Int32, fractional integers and invalid RGB components.

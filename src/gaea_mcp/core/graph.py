@@ -27,7 +27,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from ..config import Config
-from . import formats
+from . import formats, scale
 from .catalog import build_resolution, norm
 from .errors import GaeaError
 from .params import ParamInfo, coerce, node_rank, param_info
@@ -40,7 +40,7 @@ ORIGIN = (26000.0, 26000.0)  # layered layout, origin 26000/26000
 X_STEP = 300.0
 Y_STEP = 250.0
 PORT_KEYS = ("Name", "DisplayName", "Type", "Record", "IsExporting", "Parent", "PortalState")
-SPEC_KEYS = {"name", "resolution", "nodes", "edges", "exports", "variables"}
+SPEC_KEYS = {"name", "resolution", "width_m", "relief_m", "nodes", "edges", "exports", "variables"}
 LOOP_NODES = ("LoopBegin", "LoopEnd")
 MAX_COMBINE_INPUTS = 4  # Combine with Input3 and Input4 (PortCount 3, 4) is the largest saved shape
 SEED_RANGE = (1, 65535)  # seeds in Gaea-saved files are 16-bit numbers
@@ -904,6 +904,8 @@ def from_spec(
             mark.get("intent"),
             full,
         )
+    if spec.get("width_m") is not None or spec.get("relief_m") is not None:
+        asset(doc)["Terrain"].update(scale.dimensions(spec.get("width_m"), spec.get("relief_m")))
     if spec.get("resolution") is not None:
         features.set_resolution(doc, int(spec["resolution"]))
     for variable in spec.get("variables", ()):
@@ -994,6 +996,12 @@ def to_spec(
     if skipped:
         notes.append("parameters not kept (not settable): " + ", ".join(sorted(set(skipped))[:8]))
     spec: dict[str, Any] = {"name": name, "nodes": spec_nodes}
+    physical = scale.read(doc)
+    if physical["width_m"] is not None or physical["relief_m"] is not None:
+        if issue := scale.check(doc):
+            notes.append(f"terrain scale not kept: {issue}")
+        else:
+            spec.update(width_m=physical["width_m"], relief_m=physical["relief_m"])
     resolution = build_resolution(part)
     if resolution:
         spec["resolution"] = int(resolution)

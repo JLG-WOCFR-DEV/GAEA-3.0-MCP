@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from ..config import get_config
 from ..core import builddef as bd
 from ..core import images as im
+from ..core import scale
 from ..core.catalog import norm
 from ..core.errors import GaeaError
 from ..core.graph import edges, exports, from_spec
@@ -80,6 +81,12 @@ class SpecVariable(_Strict):
 class GraphSpec(_Strict):
     name: str = Field(max_length=80, description="file name without version or extension")
     resolution: int | None = Field(default=None, description="power of two, 512 or more")
+    width_m: float | None = Field(
+        default=None, strict=True, description="Terrain width in metres, with relief_m"
+    )
+    relief_m: float | None = Field(
+        default=None, strict=True, description="Vertical span in metres, with width_m"
+    )
     nodes: list[SpecNode] = Field(min_length=1, max_length=200)
     edges: list[SpecEdge] = Field(default_factory=list, max_length=600)
     exports: list[SpecExport] = Field(default_factory=list, max_length=100)
@@ -177,6 +184,8 @@ def create_from_image(
     name: str | None = None,
     save_to: str | None = None,
     detail: bool = False,
+    width_m: float | None = None,
+    relief_m: float | None = None,
 ) -> str:
     """Prepare a picture and write the terrain that reads it; a photo gets the checklist instead."""
     cfg = get_config()
@@ -185,6 +194,7 @@ def create_from_image(
         data, _, _ = im.read_source(str(source), None, cfg)
         lines = photo_checklist(source, (data.shape[1], data.shape[0]), cfg)
         return to_json({"kind": "photo", "file": None, "steps": lines}) if detail else reply(lines)
+    physical = scale.dimensions(width_m, relief_m) if width_m is not None or relief_m is not None else None
     if action == "from_dem":
         made = im.prepare_dem(str(source), name, cfg=cfg)
     elif kind == "heightmap" and not invert and im.is_prepared(source):
@@ -194,6 +204,9 @@ def create_from_image(
         made = im.prepare(str(source), None, name, invert=invert, kind=kind, cfg=cfg)
     spec = heightmap_spec(made.path, clean_name(name or source.stem), style, max(1024, made.width))
     extra = [f"input: {made.path} ({made.width} px from {made.source})"]
+    if physical:
+        spec.update(width_m=physical["Width"], relief_m=physical["Height"])
+        extra.append(f"terrain width {physical['Width']} m, vertical span {physical['Height']} m")
     extra += [f"note: {note}" for note in made.notes]
     return create_from_spec(spec, save_to, detail, seed=seed, action=action, extra=extra)
 
@@ -227,6 +240,13 @@ def register(mcp: MCPServer) -> None:
             Kind, Field(description="from_reference: heightmap | sketch | aerial | photo (photo: checklist)")
         ] = "heightmap",
         style: Annotated[Style, Field(description="picture actions: how strong the erosion is")] = "natural",
+        width_m: Annotated[
+            float | None, Field(strict=True, description="Image imports: width in metres, with relief_m")
+        ] = None,
+        relief_m: Annotated[
+            float | None,
+            Field(strict=True, description="Image imports: vertical span in metres, with width_m"),
+        ] = None,
         invert: Annotated[bool, Field(description="picture actions: dark is high")] = False,
         save_to: Annotated[
             str | None, Field(max_length=200, description="project name or full folder; default: sandbox")
@@ -237,6 +257,11 @@ def register(mcp: MCPServer) -> None:
         """Create a terrain file from a GraphSpec, a preset (knobs + seed) or a picture; a new version."""
 
         def work() -> str:
+            if (width_m is not None or relief_m is not None) and action in ("from_preset", "from_spec"):
+                raise GaeaError(
+                    "bad_arguments",
+                    "For from_spec use spec.width_m and spec.relief_m. For presets use settings set_scale.",
+                )
             if action == "from_preset":
                 return create_from_preset(
                     need(preset, "preset", action), seed, knobs, name, save_to, detail, chosen
@@ -244,7 +269,9 @@ def register(mcp: MCPServer) -> None:
             if action in ("from_heightmap", "from_dem", "from_reference"):
                 source = need(image_path, "image_path", action)
                 what = kind if action == "from_reference" else "heightmap"
-                return create_from_image(action, source, what, style, invert, seed, name, save_to, detail)
+                return create_from_image(
+                    action, source, what, style, invert, seed, name, save_to, detail, width_m, relief_m
+                )
             if spec is None:
                 raise GaeaError("missing_argument", "from_spec needs spec", "pass spec")
             data = spec.model_dump(by_alias=True, exclude_none=True)

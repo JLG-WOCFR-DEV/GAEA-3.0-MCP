@@ -93,7 +93,11 @@ async def run(session: ClientSession) -> None:
         if name == "alpine_peaks":
             await call("vars", "list", file=name)
             await call("exports", "list", file=name)
-            await call("settings", "list", file=name)
+            before = await call("settings", "list", file=name, detail=True)
+            result = await call("settings", "set_scale", file=name, width_m=4096, relief_m=706, detail=True)
+            after = await call("settings", "list", file=result["file"], detail=True)
+            assert after["scale"] == {"width_m": 4096, "relief_m": 706, "ratio": 0.17236328}
+            assert after["build"] == before["build"]
         check = await call("inspect", "validate", file=name)
         assert re.search(r"\b0 errors\b", check), check
         start = await call("build", "start", file=name, resolution=512)

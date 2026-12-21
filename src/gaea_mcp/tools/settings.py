@@ -20,7 +20,7 @@ from pydantic import Field
 from ..config import get_config
 from ..core import builddef as bd
 from ..core import features as ft
-from ..core import views
+from ..core import scale, views
 from ..core.errors import GaeaError
 from ..core.sandbox import split_version
 from ..core.skeleton import asset
@@ -31,6 +31,7 @@ from .confirm import RISKY, Confirm, ask, must_confirm
 SettingsAction = Literal[
     "list",
     "set_build",
+    "set_scale",
     "save_profile",
     "apply_profile",
     "add_region",
@@ -69,9 +70,11 @@ def _region_line(region: dict[str, Any]) -> str:
 def list_settings(doc: dict[str, Any], detail: bool) -> str:
     part = asset(doc)
     build, profiles, regions = part["BuildDefinition"], part.get("BuildProfiles", {}), _regions(doc)
+    physical = scale.read(doc)
     if detail:
-        return to_json({"build": build, "profiles": profiles, "regions": regions})
+        return to_json({"build": build, "profiles": profiles, "regions": regions, "scale": physical})
     lines = [f"build: {_build_line(build)}", f"{len(profiles)} profiles, {len(regions)} regions"]
+    lines.append(f"width {physical['width_m']} m, relief {physical['relief_m']} m, ratio {physical['ratio']}")
     lines += [f"profile {name}: {_build_line(item)}" for name, item in profiles.items()]
     lines += [_region_line(region) for region in regions]
     return reply(lines)
@@ -162,14 +165,22 @@ def edit_settings(
     detail: bool = False,
     answer: Any = None,
     confirm: bool = False,
+    width_m: float | None = None,
+    relief_m: float | None = None,
 ) -> str:
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
+    if action != "set_scale" and (width_m is not None or relief_m is not None):
+        raise GaeaError("bad_arguments", "Use set_scale for width_m and relief_m")
     if action == "list":
         return list_settings(doc, detail)
     warnings: list[str] = []
     build = asset(doc)["BuildDefinition"]
-    if action == "set_build":
+    if action == "set_scale":
+        values = scale.dimensions(width_m, relief_m)
+        asset(doc)["Terrain"].update(values)
+        lines = [f"width {values['Width']} m, relief {values['Height']} m, ratio {values['Ratio']}"]
+    elif action == "set_build":
         if resolution is None and tiles is None and organisation is None:
             raise GaeaError(
                 "missing_argument", "set_build needs a setting", "pass resolution, tiles or organisation"
@@ -215,7 +226,7 @@ def edit_settings(
     base = split_version(path.stem)[0]
     out_path, notes = save(doc, base, f"settings.{action}", path, save_to, warnings, cfg)
     if detail:
-        return to_json({"file": str(out_path), "done": lines, "warnings": notes})
+        return to_json({"file": str(out_path), "done": lines, "warnings": notes, "scale": scale.read(doc)})
     return reply([f"saved: {out_path}", *lines, *notes])
 
 
@@ -254,8 +265,8 @@ def register(mcp: MCPServer) -> None:
         action: Annotated[
             SettingsAction,
             Field(
-                description="list | set_build | save_profile | apply_profile | add_region | rename_region"
-                " | color_region | delete_region"
+                description="list | set_build | set_scale | save_profile | apply_profile"
+                " | add_region | rename_region | color_region | delete_region"
             ),
         ],
         file: Annotated[
@@ -263,6 +274,12 @@ def register(mcp: MCPServer) -> None:
         ],
         resolution: Annotated[
             int | None, Field(ge=512, le=16384, description="set_build: 512, 1024, 2048 …")
+        ] = None,
+        width_m: Annotated[
+            float | None, Field(strict=True, description="set_scale: terrain width in metres")
+        ] = None,
+        relief_m: Annotated[
+            float | None, Field(strict=True, description="set_scale: vertical span in metres, not altitude")
         ] = None,
         tiles: Annotated[int | None, Field(ge=1, le=64, description="set_build: tiles per side")] = None,
         organisation: Annotated[
@@ -295,11 +312,9 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
         confirm: Annotated[bool, Field(description="delete_region. " + RISKY)] = False,
-        confirmed: Annotated[
-            ElicitationResult[Any], Resolve(confirm_settings)
-        ] = None,  # type: ignore[assignment]
+        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_settings)] = None,  # type: ignore[assignment]
     ) -> str:
-        """Build settings, build profiles and regions of a terrain. Risky: ask the user before passing confirm=true."""  # noqa: E501
+        """Terrain scale, builds, profiles and regions. Ask the user before passing confirm=true."""  # noqa: E501
         return guard(
             "settings",
             action,
@@ -319,6 +334,8 @@ def register(mcp: MCPServer) -> None:
                 detail,
                 confirmed,
                 confirm,
+                width_m,
+                relief_m,
             ),
         )
 
