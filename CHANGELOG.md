@@ -1,6 +1,35 @@
 # Changelog
 
-gaea-mcp — created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
+**GAEA 3.0 - MCP** — Gaea 3.0 port & v2.x development by **Jérôme Le Gousse** (JLG-WOCFR-DEV).
+Original Gaea 2 creator: Thilothaman Viswesvaran — thiloth.studio@gmail.com.
+
+## 2.3.0 — 2026-12-21
+
+- **Project identity & credits:** renamed repository and documentation to **GAEA 3.0 - MCP**
+  ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)) with attribution to
+  **Jérôme Le Gousse** for the Gaea 3.0 port and v2.x releases alongside original creator
+  Thilothaman Viswesvaran.
+- **GeoTIFF metadata & DEM imports (`core/geo.py`, `images inspect_dem`, `create from_dem`):**
+  reads geotransform (`ModelPixelScaleTag`, `ModelTiepointTag`, `ModelTransformationTag`), CRS
+  GeoKeys (projected vs geographic degrees, EPSG, linear/angular units) and `GDAL_NODATA`.
+  Distinguishes raster dimensions, sample spacing and physical terrain width in metres; writes
+  `<prepared>.meta.json` sidecars describing every crop, pad, resampling filter and NoData fill.
+  Auto-applies `width_m` only for unambiguous projected linear rasters (never for degrees or
+  stretched rectangular rasters).
+- **Reproducible build manifests (`core/manifest.py`, `jobs manifest`):** writes
+  `build_manifest.json` alongside every finished build with terrain SHA-256, physical scale,
+  `base_altitude_m`, `source_relief_m` (preserved after erosion), 16-bit quantization step,
+  inputs, outputs mapped to source node and port, and explicit `unknown_fields`. Added CrossHair
+  (Z3) contract `reconstruct_altitude_m`.
+- **Bake state inspection & resolution (`core/bake.py`, `inspect bake_state`, `settings set_build bake_resolution`, `graph unbake`):**
+  reads `BakeResolution`, `PreviewResolution`, `HDResolution`, runtime cache flags, per-node
+  `StateOverride`/`OverrideResolution`/`IsLocked`/`Thumbprint` and cache inventories. Intentionally
+  does not expose headless node baking because Swarm 3.0.0.3000 does not generate bake cache files
+  and fails on uncached `Baked` nodes without `--IgnoreCache`.
+- **Project cache preview & safe cleanup (`core/cache.py`, `files cache_clean`):** previews and
+  cleans only verified regenerable cache inside a known project or sandbox day folder while
+  protecting terrains, inputs and outputs; refuses shared/unknown directories, escaping
+  symlinks/junctions and paths used by active builds; requires user confirmation for deletion.
 
 ## 2.2.1 — 2026-12-21
 

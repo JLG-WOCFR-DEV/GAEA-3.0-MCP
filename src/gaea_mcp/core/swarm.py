@@ -61,7 +61,8 @@ VARS_FILE = "vars.json"
 BUILD_COPY = ".build.terrain"  # Gaea 3: the terrain copy that points Swarm at the build folder
 CONSOLE_FILE = "swarm.txt"  # Gaea 3: Swarm's console output
 REPORT_FILE = "report.txt"  # Gaea 3: written by Swarm itself
-SIDE_FILES = (JOB_FILE, VARS_FILE, CONSOLE_FILE, REPORT_FILE)  # in a build folder, not build outputs
+MANIFEST_FILE = "build_manifest.json"  # reproducible build metadata
+SIDE_FILES = (JOB_FILE, VARS_FILE, CONSOLE_FILE, REPORT_FILE, MANIFEST_FILE)  # not build outputs
 G3_BUILDING = re.compile(r"^Building (.+?)\.\.\.$")
 G3_EXPORTING = re.compile(r"^Exporting (.+?) - (.+?)\.\.\.$")
 ACTIVE = ("queued", "running")
@@ -474,6 +475,7 @@ class JobManager:
                 log.exception("swarm job %s crashed", job.id)
                 job.state, job.message, job.finished = "failed", f"internal error: {exc!r}", time.time()
             _save_job(job)
+            _save_manifest(job, self.cfg)
 
     def _run(self, job: Job) -> None:
         cfg = self.cfg
@@ -596,6 +598,14 @@ def _save_job(job: Job) -> None:
             (folder / JOB_FILE).write_text(json.dumps(job.as_dict(), indent=1), encoding="utf-8")
     except OSError as exc:
         log.warning("job file not written for %s: %s", job.id, exc)
+
+
+def _save_manifest(job: Job, cfg: Config) -> None:
+    from .manifest import write_manifest
+
+    found = find_log(cfg, job)
+    progress = job_progress(job, found) if found else None
+    write_manifest(job, cfg, progress)
 
 
 def load_job(job_id: str, cfg: Config | None = None) -> Job | None:

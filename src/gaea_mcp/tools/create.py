@@ -197,8 +197,17 @@ def create_from_image(
     physical = scale.dimensions(width_m, relief_m) if width_m is not None or relief_m is not None else None
     if action == "from_dem":
         made = im.prepare_dem(str(source), name, cfg=cfg)
+        if physical is None:
+            auto_w = made.metadata.get("auto_width_m")
+            auto_r = made.metadata.get("relief_m")
+            if auto_w is not None and auto_r is not None and auto_r > 0:
+                physical = scale.dimensions(auto_w, auto_r)
     elif kind == "heightmap" and not invert and im.is_prepared(source):
-        made = im.Prepared(source.resolve(), 0, 0, "prepared", notes=["the picture is used as it is"])
+        resolved = source.resolve()
+        sidecar = im.read_sidecar(resolved) or {}
+        made = im.Prepared(
+            resolved, 0, 0, "prepared", notes=["the picture is used as it is"], metadata=sidecar
+        )
         made.width = made.height = im.image_size(made.path)[0]
     else:
         made = im.prepare(str(source), None, name, invert=invert, kind=kind, cfg=cfg)

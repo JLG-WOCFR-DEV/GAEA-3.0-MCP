@@ -29,6 +29,7 @@ from mcp.server.mcpserver import Context, Elicit, MCPServer, Resolve
 from pydantic import Field
 
 from ..config import Config, get_config
+from ..core import cache as project_cache
 from ..core import graph as g
 from ..core import housekeeping as hk
 from ..core import sandbox as sb
@@ -75,6 +76,7 @@ FilesAction = Literal[
     "promote",
     "sandbox_clean",
     "sandbox_size",
+    "cache_clean",
     "allow_folder",
 ]
 PRESET_DIR = "presets"
@@ -638,6 +640,65 @@ def _clean_question(older_than_days: int | None) -> tuple[str | None, list[hk.It
     return "\n".join(lines), remove, keep, days
 
 
+def _cache_clean_question(target: str) -> tuple[str | None, dict[str, Any]]:
+    plan = project_cache.scan_project_cache(target)
+    if not plan["removable"]:
+        return None, plan
+    summary_data = plan["summary"]
+    lines = [
+        f"Remove {summary_data['removable_count']} regenerable cache items "
+        f"({show_size(summary_data['removable_bytes'])}) in {plan['project']}?",
+        f"Protected: {summary_data['terrains_count']} terrains, {summary_data['inputs_count']} inputs, "
+        f"{summary_data['outputs_count']} outputs.",
+    ]
+    for item in plan["removable"][:8]:
+        lines.append(f"- {item['rel']} ({show_size(item['bytes'])}) [{item['reason']}]")
+    if len(plan["removable"]) > 8:
+        lines.append(f"+{len(plan['removable']) - 8} more cache items")
+    return "\n".join(lines), plan
+
+
+def cache_clean_preview(target: str, detail: bool) -> str:
+    plan = project_cache.scan_project_cache(target)
+    if detail:
+        return to_json(plan)
+    s = plan["summary"]
+    lines = [
+        f"cache dry run for {plan['project']} (nothing removed):",
+        f"protected: {s['terrains_count']} terrains ({show_size(s['terrains_bytes'])}), "
+        f"{s['inputs_count']} inputs ({show_size(s['inputs_bytes'])}), "
+        f"{s['outputs_count']} outputs ({show_size(s['outputs_bytes'])})",
+        f"regenerable cache: {s['removable_count']} items ({show_size(s['removable_bytes'])})",
+    ]
+    for item in plan["removable"][:6]:
+        lines.append(f"cache: {item['rel']} ({show_size(item['bytes'])}) | {item['reason']}")
+    if s["busy_skipped_count"]:
+        lines.append(f"skipped (active build): {s['busy_skipped_count']} items")
+    if s["refused_links_count"]:
+        lines.append(f"refused symlinks/junctions: {s['refused_links_count']} (never followed or deleted)")
+    if s["removable_count"]:
+        lines.append("to delete regenerable cache: files cache_clean project=<name> dry_run=false")
+    return reply(lines)
+
+
+def cache_clean_for_real(target: str, answer: Any, confirm: bool, detail: bool) -> str:
+    question, plan = _cache_clean_question(target)
+    if question is None:
+        if detail:
+            return to_json({"removed": 0, "freed_bytes": 0, "project": plan["project"], "skipped": []})
+        return f"no regenerable cache to remove in {plan['project']}"
+    if not must_confirm(answer, question, confirm):
+        return "not confirmed: no cache was removed"
+    done = project_cache.clean_project_cache(target)
+    if detail:
+        return to_json(done)
+    lines = [
+        f"cache cleaned in {done['project']}: {done['removed']} items removed, {done['freed_human']} freed"
+    ]
+    lines += [f"skipped: {msg}" for msg in done["skipped"][:5]]
+    return reply(lines)
+
+
 def confirm_files(
     action: str,
     dry_run: bool,
@@ -660,6 +721,8 @@ def confirm_files(
     try:
         if action == "sandbox_clean" and not dry_run:
             question = _clean_question(older_than_days)[0]
+        elif action == "cache_clean" and not dry_run and (project or path):
+            question = _cache_clean_question(project or path or "")[0]
         elif action == "archive" and path:
             question = _archive_question(path)
         elif action == "promote" and path and project:
@@ -742,6 +805,8 @@ def manage_files(
         return sandbox_size()
     if action == "sandbox_clean":
         return clean_dry_run(older_than_days)
+    if action == "cache_clean":
+        return cache_clean_preview(need(project or path, "project (or path)", action), detail)
     if action == "open_folder":
         return open_folder(path)
     target = need(path, "path", action)
@@ -783,7 +848,7 @@ def register(mcp: MCPServer) -> None:
                 description="list | versions | restore | rename | archive | unarchive | open_in_gaea | "
                 "open_folder | save_as_preset | list_macros | inspect_macro | install_macro | "
                 "sandbox_list | pin | unpin | "
-                "promote | sandbox_clean | sandbox_size | allow_folder"
+                "promote | sandbox_clean | sandbox_size | cache_clean | allow_folder"
             ),
         ],
         path: Annotated[
@@ -815,7 +880,8 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         pinned_only: Annotated[bool, Field(description="sandbox_list: pinned items only")] = False,
         dry_run: Annotated[
-            bool, Field(description="sandbox_clean: true lists only; false asks the user, then removes")
+            bool,
+            Field(description="sandbox_clean / cache_clean: true previews only; false asks, then removes"),
         ] = True,
         overwrite: Annotated[
             bool, Field(description="promote: replace the project's newest version (the user is asked)")
@@ -832,6 +898,14 @@ def register(mcp: MCPServer) -> None:
         """Terrain files, versions, sandbox upkeep, presets, macros. Risky: ask the user before passing confirm=true."""  # noqa: E501
         if action == "sandbox_clean" and not dry_run:
             return guard("files", action, lambda: clean_for_real(older_than_days, confirmed, confirm))
+        if action == "cache_clean" and not dry_run:
+            return guard(
+                "files",
+                action,
+                lambda: cache_clean_for_real(
+                    need(project or path, "project (or path)", action), confirmed, confirm, detail
+                ),
+            )
         return guard(
             "files",
             action,

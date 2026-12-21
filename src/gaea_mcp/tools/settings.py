@@ -18,9 +18,9 @@ from mcp.server.mcpserver import Context, Elicit, MCPServer, Resolve
 from pydantic import Field
 
 from ..config import get_config
+from ..core import bake, scale, views
 from ..core import builddef as bd
 from ..core import features as ft
-from ..core import scale, views
 from ..core.errors import GaeaError
 from ..core.sandbox import split_version
 from ..core.skeleton import asset
@@ -71,9 +71,22 @@ def list_settings(doc: dict[str, Any], detail: bool) -> str:
     part = asset(doc)
     build, profiles, regions = part["BuildDefinition"], part.get("BuildProfiles", {}), _regions(doc)
     physical = scale.read(doc)
+    bake_res = (build.get("Sizing") or {}).get("BakeResolution") or part.get("State", {}).get(
+        "BakeResolution"
+    )
     if detail:
-        return to_json({"build": build, "profiles": profiles, "regions": regions, "scale": physical})
+        return to_json(
+            {
+                "build": build,
+                "profiles": profiles,
+                "regions": regions,
+                "scale": physical,
+                "bake_resolution": bake_res,
+            }
+        )
     lines = [f"build: {_build_line(build)}", f"{len(profiles)} profiles, {len(regions)} regions"]
+    if bake_res is not None:
+        lines.append(f"bake resolution: {bake_res} px")
     lines.append(f"width {physical['width_m']} m, relief {physical['relief_m']} m, ratio {physical['ratio']}")
     lines += [f"profile {name}: {_build_line(item)}" for name, item in profiles.items()]
     lines += [_region_line(region) for region in regions]
@@ -167,11 +180,14 @@ def edit_settings(
     confirm: bool = False,
     width_m: float | None = None,
     relief_m: float | None = None,
+    bake_resolution: int | None = None,
 ) -> str:
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
     if action != "set_scale" and (width_m is not None or relief_m is not None):
         raise GaeaError("bad_arguments", "Use set_scale for width_m and relief_m")
+    if action != "set_build" and bake_resolution is not None:
+        raise GaeaError("bad_arguments", "Use set_build for bake_resolution")
     if action == "list":
         return list_settings(doc, detail)
     warnings: list[str] = []
@@ -181,12 +197,17 @@ def edit_settings(
         asset(doc)["Terrain"].update(values)
         lines = [f"width {values['Width']} m, relief {values['Height']} m, ratio {values['Ratio']}"]
     elif action == "set_build":
-        if resolution is None and tiles is None and organisation is None:
+        if resolution is None and tiles is None and organisation is None and bake_resolution is None:
             raise GaeaError(
-                "missing_argument", "set_build needs a setting", "pass resolution, tiles or organisation"
+                "missing_argument",
+                "set_build needs a setting",
+                "pass resolution, bake_resolution, tiles or organisation",
             )
         # the Build Settings dialog rewrites the tile fields whenever it is used (captures 18, 19)
-        ft.set_resolution(doc, bd.get(build, "Resolution") if resolution is None else resolution)
+        if resolution is not None or tiles is not None or organisation is not None:
+            ft.set_resolution(doc, bd.get(build, "Resolution") if resolution is None else resolution)
+        if bake_resolution is not None:
+            bake.set_bake_resolution(doc, bake_resolution)
         if tiles is not None:
             ft.set_tiles(doc, tiles)
             warnings.append(
@@ -198,6 +219,8 @@ def edit_settings(
                 warnings.append(f"organisation {organisation}: Swarm loads it, but no saved file has it")
         _keep_regions(doc, warnings)
         lines = [f"build: {_build_line(build)}"]
+        if bake_resolution is not None:
+            lines.append(f"bake resolution: {bake_resolution} px")
     elif action == "save_profile":
         name = need(name, "name", action)
         existed = ft.save_profile(doc, name)
@@ -275,6 +298,10 @@ def register(mcp: MCPServer) -> None:
         resolution: Annotated[
             int | None, Field(ge=512, le=16384, description="set_build: 512, 1024, 2048 …")
         ] = None,
+        bake_resolution: Annotated[
+            int | None,
+            Field(ge=512, le=16384, description="set_build: BakeResolution (512..16384 power of 2)"),
+        ] = None,
         width_m: Annotated[
             float | None, Field(strict=True, description="set_scale: terrain width in metres")
         ] = None,
@@ -336,6 +363,7 @@ def register(mcp: MCPServer) -> None:
                 confirm,
                 width_m,
                 relief_m,
+                bake_resolution,
             ),
         )
 

@@ -1,6 +1,6 @@
-# gaea-mcp
+# GAEA 3.0 - MCP
 
-An MCP server that lets Claude create, edit and build **QuadSpinner Gaea 3** (and Gaea 2) terrains for you.
+An MCP server that lets Claude and Codex create, edit and build **QuadSpinner Gaea 3** (and Gaea 2) terrains for you.
 
 Claude plans a terrain as a small graph, the server writes a `.terrain` file Gaea accepts, builds it
 headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at the result and iterate.
@@ -19,10 +19,10 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.2.1** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
+**Version 2.3.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
 
-Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com. Gaea 3 port: JLG-WOCFR-DEV
-([fork](https://github.com/JLG-WOCFR-DEV/gaea-mcp)); see [Gaea 3](#gaea-3) below.
+**GAEA 3.0 - MCP** — Gaea 3.0 port, v2.x evolution & maintenance by **Jérôme Le Gousse** ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)).
+Originally created for Gaea 2 by Thilothaman Viswesvaran — thiloth.studio@gmail.com. See [Gaea 3](#gaea-3) below.
 
 ## Requirements
 
@@ -65,7 +65,7 @@ Pick one:
   for example `D:\Tools\gaea-mcp`.
 - **Or clone:**
   ```powershell
-  git clone https://github.com/ThilothamanViswesvaran/gaea-mcp D:\Tools\gaea-mcp
+  git clone https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP D:\Tools\gaea-mcp
   ```
 
 Any drive works, and spaces in the path are fine. Remember the folder: you need it in step 4.
@@ -146,7 +146,7 @@ It should say **PASS**. If it says "setting up", wait a moment and ask again.
 as the entry instead:
 
 ```json
-{ "command": "uvx", "args": ["--from", "git+https://github.com/JLG-WOCFR-DEV/gaea-mcp", "gaea-mcp"] }
+{ "command": "uvx", "args": ["--from", "git+https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP", "gaea-mcp"] }
 ```
 
 ## First prompts to try
@@ -258,16 +258,16 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `gaea` | `info`, `doctor`, `logs`, `config` | "Run gaea doctor and tell me if anything is missing." |
 | `catalog` | `list_nodes`, `describe_node`, `search_examples`, `list_presets`, `list_modifiers` | "Which parameters does the Erosion2 node have?" |
 | `create` | `from_spec`, `from_preset`, `from_heightmap`, `from_dem`, `from_reference` | "Make a snowy volcanic island, seed 42." |
-| `inspect` | `summary`, `explain`, `find_nodes`, `trace_up`, `trace_down`, `diff`, `validate` | "Explain what `D:\Work\canyon.terrain` does, node by node." |
-| `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `rename_group`, `ungroup`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `set_position`, `lock_preview`, `set_underlay`, `ignore_underlay`, `copy_properties`, `save_macro`, `insert_macro`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
+| `inspect` | `summary`, `explain`, `find_nodes`, `trace_up`, `trace_down`, `diff`, `validate`, `bake_state` | "Explain what `D:\Work\canyon.terrain` does, node by node." |
+| `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `unbake`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `rename_group`, `ungroup`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `set_position`, `lock_preview`, `set_underlay`, `ignore_underlay`, `copy_properties`, `save_macro`, `insert_macro`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
 | `vars` | `list`, `add`, `set`, `bind`, `unbind`, `add_var_node`, `expose_knobs` | "Expose the Erosion2 duration of `alpine` as a variable called `age`." |
 | `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset` | "Apply the Unreal export preset to `alpine`." |
 | `settings` | `list`, `set_build`, `set_scale`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
 | `build` | `start`, `variations`, `sweep`, `region` | "Build `alpine` at 1024." |
-| `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `estimate` | "How long would `alpine` take at 4096?" |
+| `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `manifest`, `estimate` | "How long would `alpine` take at 4096?" |
 | `preview` | `image`, `stats` | "Show me the colour map of the last build." |
-| `images` | `prepare`, `make_mask`, `crop`, `convert_output`, `package` | "Convert the height map of the last build to RAW16 for Unreal." |
-| `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `inspect_macro`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
+| `images` | `prepare`, `inspect_dem`, `make_mask`, `crop`, `convert_output`, `package` | "Convert the height map of the last build to RAW16 for Unreal." |
+| `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `inspect_macro`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `cache_clean`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
 
 There are also two MCP prompts, `terrain-from-text` and `terrain-from-image`, and the resources
 `gaea://node/{name}` and `gaea://example/{name}`.
@@ -289,6 +289,32 @@ Use the same pair on `create from_heightmap`, `from_dem` or a non-photo `from_re
 For `create from_spec`, include both fields inside `spec`. Omit both to keep the default scale.
 Supply the extent after any crop. Saved presets keep a valid scale and inserted graph macros
 inherit their destination's scale.
+
+## Reproducible DEM imports, build manifests, Bake & project cache (2.3)
+
+- **GeoTIFF metadata (`images inspect_dem`, `create from_dem`).** Distinguishes raster pixel
+  dimensions, sample spacing (native units and metres), and physical terrain width. Reads
+  `ModelPixelScaleTag`, `ModelTiepointTag`, `ModelTransformationTag`, GeoKeys (projected vs
+  geographic CRS, EPSG, linear/angular units) and `GDAL_NODATA`, and records every crop, pad,
+  resampling filter and NoData fill into a `<prepared>.meta.json` sidecar. `width_m` is
+  auto-applied **only** when the CRS is projected with metric/linear units and isotropic square
+  or cropped/padded extent; geographic (degree) and stretched rasters require explicit `width_m`.
+- **Reproducible build manifests (`build_manifest.json`, `jobs manifest`).** Every completed build
+  writes `build_manifest.json` next to its outputs with terrain SHA-256, physical scale,
+  `base_altitude_m`, `max_altitude_m`, original `source_relief_m` (preserved even after erosion),
+  16-bit quantization step, inputs + sidecar metadata, every output mapped to its node and port,
+  and an explicit `unknown_fields` list for any unavailable metadata.
+- **Bake state & resolution (`inspect bake_state`, `settings set_build bake_resolution=…`, `graph unbake`).**
+  Reads build/bake/preview/HD resolutions, runtime cache flags, baked/overridden nodes and cache
+  inventories. Because Swarm 3.0.0.3000 does not populate Gaea's bake cache headlessly (and fails
+  without `--IgnoreCache` on uncached `Baked` nodes), headless node baking is intentionally not
+  exposed; `graph unbake` clears `StateOverride="Baked"` cleanly.
+- **Project cache preview & confirmed cleanup (`files cache_clean`).** Classifies a project or
+  sandbox day folder into `terrains`, `inputs`, `outputs` (all protected) and `regenerable_cache`
+  (previews, `.build.terrain` copies, `.tmp`/`.cache`/`.bak`, local cache directories). Refuses
+  shared/protected/unknown directories, symlinks/junctions escaping the project, and paths in use
+  by active builds. Defaults to `dry_run=true` and requires explicit user confirmation for
+  `dry_run=false`.
 
 ## Gaea 3
 
@@ -408,6 +434,7 @@ uv run python scripts/check_g3_mcp.py
 
 [MIT](LICENSE).
 
-Created by Thilothaman Viswesvaran — thiloth.studio@gmail.com
+GAEA 3.0 - MCP — Gaea 3.0 port & v2.x development by **Jérôme Le Gousse** (JLG-WOCFR-DEV).
+Original Gaea 2 creator: Thilothaman Viswesvaran — thiloth.studio@gmail.com.
 
 Gaea is a product of QuadSpinner. This project is not affiliated with or endorsed by QuadSpinner.

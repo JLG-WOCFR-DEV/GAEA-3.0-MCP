@@ -130,6 +130,12 @@ async def run(session: ClientSession) -> None:
                 assert im.size == (512, 512) and im.getextrema()[0] < im.getextrema()[1]
             if name == "flow_math":
                 assert {"FlowMap", "MathX"} <= set(report["swarm"]["nodes"].values())
+                manifest_data = await call("jobs", "manifest", job=job, detail=True)
+                assert manifest_data["job"]["id"] == job
+                assert manifest_data["terrain"]["sha256"]
+                assert len(manifest_data["outputs"]) >= 2
+                bake_info = await call("inspect", "bake_state", file=name, detail=True)
+                assert bake_info["gaea_major"] == 3
                 # Compare the original and expanded subgraph at full 16-bit precision.
 
                 original = next(p for p in files if p.name.startswith("Node"))

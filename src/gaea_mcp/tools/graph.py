@@ -18,10 +18,10 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..config import get_config
+from ..core import bake, views
 from ..core import features as ft
 from ..core import graph as g
 from ..core import graph_ops as ops
-from ..core import views
 from ..core.errors import GaeaError
 from ..core.sandbox import children_of, parent_of, resolve_terrain, split_version
 from ..core.serializer import f32
@@ -57,6 +57,7 @@ GraphAction = Literal[
     "undo",
     "redo",
     "bypass",
+    "unbake",
     "rename",
     "set_shape",
     "bookmark",
@@ -282,6 +283,9 @@ def edit_graph(
             done = f"{ident} IgnoreUnderlay {on}"
         else:
             done = ops.preview(doc, ident, action, on)
+    elif action == "unbake":
+        target = g.find_node(doc, need(node, "node", action))
+        done = bake.unbake_node(doc, target)
     elif action == "add_node":
         template = g.lookup_template(templates, need(type, "type", action))
         new, warnings = g.create_node(doc, template, params, name=name)

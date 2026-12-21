@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from ..config import get_config
 from ..core import builddef as bd
 from ..core import graph as g
+from ..core import manifest as build_manifest
 from ..core import views
 from ..core.errors import GaeaError, fix_for
 from ..core.sandbox import build_dir, split_version
@@ -48,7 +49,7 @@ from .common import guard, need, open_terrain, reply, size_lines, to_json, warni
 from .confirm import RISKY, ask, must_confirm
 
 BuildAction = Literal["start", "variations", "sweep", "region"]
-JobsAction = Literal["status", "cancel", "queue", "outputs", "report", "estimate"]
+JobsAction = Literal["status", "cancel", "queue", "outputs", "report", "manifest", "estimate"]
 STARTUP_S = 1.5  # Swarm's start and licence check: the part of a build that does not grow with its size
 BYTES_PER_PIXEL = {  # upper bounds per exported file; EXR is exact (Gaea writes it uncompressed)
     "EXR": 4, "PNG16": 3, "PNG64": 6, "PNG8": 3, "TIFF8": 3, "TIFF16": 2, "TIFF32": 4, "UshortRaw": 2,
@@ -434,14 +435,49 @@ def read_jobs(
         return reply(lines)
     if action == "outputs":
         files = [Path(p) for p in found.outputs]
+        manifest_path = Path(found.buildpath) / build_manifest.MANIFEST_FILE
         if detail:
             return to_json(
-                {"job": found.id, "folder": found.buildpath, "files": [str(p) for p in files if p.is_file()]}
+                {
+                    "job": found.id,
+                    "folder": found.buildpath,
+                    "files": [str(p) for p in files if p.is_file()],
+                    "manifest": str(manifest_path) if manifest_path.is_file() else None,
+                }
             )
         if found.state in ACTIVE:
             return f"{found.id} is {found.state}: no outputs yet"
         rows = [f"{p.name} ({_size(p.stat().st_size)})" for p in files if p.is_file()]
-        return reply([f"{len(rows)} files in {found.buildpath}:", *rows])
+        extra = [f"manifest: {manifest_path}"] if manifest_path.is_file() else []
+        return reply([f"{len(rows)} files in {found.buildpath}:", *rows, *extra])
+    if action == "manifest":
+        if found.state in ACTIVE:
+            return f"{found.id} is {found.state}: manifest is written when the build ends"
+        folder = Path(found.buildpath)
+        data = build_manifest.read_manifest(folder)
+        if data is None:
+            data = build_manifest.build_manifest(found, get_config(), _progress(found))
+        if detail:
+            return to_json(data)
+        sc = data["scale"]
+        el = data["elevation"]
+        t_hash = (data["terrain"]["sha256"] or "unknown")[:12]
+        lines = [
+            f"manifest {found.id} ({data['job']['state']}, {data['job']['resolution_px']} px): "
+            f"{folder / build_manifest.MANIFEST_FILE}",
+            f"terrain: {Path(data['terrain']['path']).name} sha256={t_hash}",
+            f"scale: width={sc['width_m']} m, relief={sc['relief_m']} m, ratio={sc['ratio']} ({sc['units']})",
+            f"elevation: base={el['base_altitude_m']} m, max={el['max_altitude_m']} m, "
+            f"source_relief={el['source_relief_m']} m, erosion={el['has_erosion_or_modifiers']}",
+            f"inputs: {len(data['inputs'])}, outputs: {len(data['outputs'])}",
+        ]
+        for out in data["outputs"][:6]:
+            src = f"{out['node_id']} {out['node_name']}.{out['port']}" if out["node_id"] else "unmapped"
+            dims = f"{out.get('width_px')}x{out.get('height_px')}" if out.get("width_px") else "?"
+            lines.append(f"output: {out['file']} ({dims} {out.get('mode', '?')}) <- {src}")
+        if data["unknown_fields"]:
+            lines.append("unknown: " + ", ".join(data["unknown_fields"][:6]))
+        return reply(lines)
     progress = _progress(found)  # report
     if detail:
         return to_json({**found.as_dict(), "report": progress})
@@ -540,7 +576,7 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(name="jobs", structured_output=False)
     def jobs(
         action: Annotated[
-            JobsAction, Field(description="status | cancel | queue | outputs | report | estimate")
+            JobsAction, Field(description="status | cancel | queue | outputs | report | manifest | estimate")
         ],
         job: Annotated[
             str | None, Field(max_length=20, description="job id; default: the newest job")

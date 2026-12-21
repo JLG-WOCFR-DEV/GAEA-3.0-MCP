@@ -26,7 +26,7 @@ import numpy as np
 from PIL import Image as PILImage
 
 from ..config import Config, get_config
-from . import imaging
+from . import geo, imaging
 from .errors import GaeaError
 from .sandbox import clean_name, clean_run_name, next_version, today_dir
 
@@ -61,6 +61,32 @@ class Prepared:
     low: float = 0.0
     high: float = 1.0
     notes: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+META_SUFFIX = ".meta.json"
+
+
+def sidecar_path(path: Path) -> Path:
+    """Sidecar metadata file stored next to a prepared input PNG."""
+    return path.with_suffix(META_SUFFIX)
+
+
+def write_sidecar(path: Path, metadata: dict[str, Any]) -> Path:
+    target = sidecar_path(path)
+    target.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
+def read_sidecar(path: Path) -> dict[str, Any] | None:
+    target = sidecar_path(path)
+    if not target.is_file():
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def inputs_dir(cfg: Config | None = None) -> Path:
@@ -145,9 +171,7 @@ def resize(data: np.ndarray, width: int, height: int) -> np.ndarray:
     image = PILImage.fromarray(np.ascontiguousarray(data, dtype=np.float32), mode="F")
     smaller = width < data.shape[1]
     return np.asarray(
-        image.resize(
-            (width, height), PILImage.Resampling.LANCZOS if smaller else PILImage.Resampling.BICUBIC
-        )
+        image.resize((width, height), PILImage.Resampling.LANCZOS if smaller else PILImage.Resampling.BICUBIC)
     )
 
 
@@ -218,14 +242,25 @@ def prepare(
         notes.append("bright paper with dark lines: turned round, so the lines are high")
     if kind == "aerial":
         notes.append("brightness is used as height: a rough guess, not a measurement")
+    orig_h, orig_w = gray.shape[:2]
+    transforms: list[dict[str, Any]] = []
     if gray.shape[0] != gray.shape[1]:
         notes.append(f"not square: {fit}" + (" (filled with the lowest value)" if fit == "pad" else ""))
+        transforms.append({"op": fit, "from_px": [orig_w, orig_h]})
     gray = square(gray, fit)
+    sq_h, sq_w = gray.shape[:2]
     side = pick_size(max(gray.shape), size)
+    if (sq_w, sq_h) != (side, side):
+        interp = "lanczos" if side < sq_w else "bicubic"
+        transforms.append(
+            {"op": "resize", "from_px": [sq_w, sq_h], "to_px": [side, side], "interpolation": interp}
+        )
     if blur is None:
         blur = {"sketch": side / 48.0, "aerial": side / 128.0}.get(kind, side / 512.0 if eight_bit else 0.0)
         if blur and kind == "heightmap":
             notes.append(f"8-bit source: blurred {blur:g} px against terraces")
+    if blur:
+        transforms.append({"op": "box_blur", "radius_px": round(float(blur), 4)})
     if blur >= 8 and side > gray.shape[0]:  # wide blur, small source: blur first, then enlarge
         gray = box_blur(gray, blur * gray.shape[0] / side)
         gray = np.clip(resize(gray, side, side), 0.0, None)
@@ -233,11 +268,13 @@ def prepare(
         gray = box_blur(np.clip(resize(gray, side, side), 0.0, None), blur)
     if invert:
         gray = float(gray.max()) - gray + float(gray.min())
+        transforms.append({"op": "invert"})
     low, high = float(gray.min()), float(gray.max())
     if high - low < 1e-6:
         raise GaeaError("flat_image", "The picture has one value only", "use a picture with light and dark")
     if normalise or kind != "heightmap":
         gray = (gray - low) / (high - low)
+        transforms.append({"op": "normalise_0_1", "source_low": round(low, 6), "source_high": round(high, 6)})
     elif high > 1.0:
         gray = gray / high
         notes.append(f"values above 1 (max {high:g}): scaled down")
@@ -250,7 +287,24 @@ def prepare(
                 f"blur={side // 64} gives calmer ground"
             )
     path = save_gray16(gray, inputs_dir(cfg), clean_name(name or stem))
-    return Prepared(path, side, side, source, round(low, 4), round(high, 4), notes)
+    src_file = Path(image_path.strip().strip('"')) if image_path else None
+    meta: dict[str, Any] = {
+        "kind": kind,
+        "source_path": str(src_file.resolve()) if src_file and src_file.is_file() else None,
+        "source_sha256": geo.sha256_file(src_file) if src_file and src_file.is_file() else None,
+        "raster_px": [orig_w, orig_h],
+        "output_px": [side, side],
+        "fit": fit,
+        "normalization": {
+            "mode": "linear_0_1" if (normalise or kind != "heightmap") else "preserved_0_1",
+            "dtype": "uint16",
+            "min_norm": 0.0,
+            "max_norm": 1.0,
+        },
+        "transforms": transforms,
+    }
+    write_sidecar(path, meta)
+    return Prepared(path, side, side, source, round(low, 4), round(high, 4), notes, meta)
 
 
 def is_prepared(path: Path) -> bool:
@@ -273,21 +327,18 @@ def image_size(path: Path) -> tuple[int, int]:
         raise GaeaError("bad_image", f"{path.name} cannot be read ({exc})", "use PNG, JPEG or TIFF") from exc
 
 
-def read_dem(image_path: str, cfg: Config | None = None) -> tuple[np.ndarray, float, float, int]:
-    """A GeoTIFF elevation grid as 0..1 data: (data, lowest m, highest m, cells without data)."""
+def read_dem_detailed(
+    image_path: str, cfg: Config | None = None
+) -> tuple[np.ndarray, float, float, int, dict[str, Any]]:
+    """A GeoTIFF elevation grid as 0..1 data plus parsed GeoTIFF metadata."""
     import tifffile
 
     cfg = cfg or get_config()
     path = _allowed(Path(image_path.strip().strip('"')), cfg)
-    if path.suffix.lower() not in (".tif", ".tiff") or not path.is_file():
-        raise GaeaError("file_not_found", f"{path} is not an existing .tif file", "pass a GeoTIFF")
+    info = geo.inspect_geotiff(path)
     try:
         with tifffile.TiffFile(path) as tif:
-            page = tif.pages[0]
-            grid = np.asarray(page.asarray(), dtype=np.float64)
-            tags = getattr(page, "tags", None)
-            tag = tags.get("GDAL_NODATA") if tags is not None else None
-            nodata = float(str(tag.value).strip().strip("\x00")) if tag is not None else None
+            grid = np.asarray(tif.pages[0].asarray(), dtype=np.float64)
     except Exception as exc:  # noqa: BLE001 - any decoder failure is one error for the caller
         raise GaeaError(
             "bad_image", f"{path.name} cannot be read ({exc})", "export the DEM as GeoTIFF"
@@ -296,6 +347,7 @@ def read_dem(image_path: str, cfg: Config | None = None) -> tuple[np.ndarray, fl
         grid = grid[:, :, 0] if grid.shape[2] <= 4 else grid[0]
     if max(grid.shape) > MAX_SOURCE_PX:
         raise GaeaError("image_too_large", f"{grid.shape[1]}x{grid.shape[0]} px", "crop the DEM first")
+    nodata = info["nodata_tag"]
     empty = ~np.isfinite(grid) | (grid < -11000.0) | (grid > 9000.0)
     if nodata is not None and np.isfinite(nodata):
         empty |= grid == nodata
@@ -305,7 +357,36 @@ def read_dem(image_path: str, cfg: Config | None = None) -> tuple[np.ndarray, fl
     if high - low < 1e-6:
         raise GaeaError("flat_image", f"{path.name} is flat ({low:g} m)", "use a DEM with relief")
     grid[empty] = low
-    return ((grid - low) / (high - low)).astype(np.float32), low, high, int(empty.sum())
+    return ((grid - low) / (high - low)).astype(np.float32), low, high, int(empty.sum()), info
+
+
+def read_dem(image_path: str, cfg: Config | None = None) -> tuple[np.ndarray, float, float, int]:
+    """A GeoTIFF elevation grid as 0..1 data: (data, lowest m, highest m, cells without data)."""
+    data, low, high, empty, _ = read_dem_detailed(image_path, cfg)
+    return data, low, high, empty
+
+
+def inspect_dem(image_path: str, fit: str = "crop", cfg: Config | None = None) -> dict[str, Any]:
+    """Inspect a GeoTIFF DEM without writing files: CRS, spacing, NoData, relief and auto scale."""
+    cfg = cfg or get_config()
+    if fit not in FITS:
+        raise GaeaError("bad_fit", f"fit {fit!r}", "use " + ", ".join(FITS))
+    path = _allowed(Path(image_path.strip().strip('"')), cfg)
+    _, low, high, empty, info = read_dem_detailed(str(path), cfg)
+    auto_width_m, reason = geo.auto_width_for_fit(info, fit)
+    relief_m = high - low
+    return {
+        **info,
+        "sha256": geo.sha256_file(path),
+        "nodata_count": empty,
+        "base_altitude_m": low,
+        "max_altitude_m": high,
+        "relief_m": relief_m,
+        "uint16_step_m": relief_m / 65535.0,
+        "fit": fit,
+        "auto_width_m": auto_width_m,
+        "auto_scale_reason": reason,
+    }
 
 
 def prepare_dem(
@@ -315,23 +396,116 @@ def prepare_dem(
     fit: str = "crop",
     cfg: Config | None = None,
 ) -> Prepared:
-    """A GeoTIFF DEM as a prepared height map; the notes give the elevation range in metres."""
+    """A GeoTIFF DEM as a prepared height map with sidecar metadata (CRS, spacing, transforms, NoData)."""
     cfg = cfg or get_config()
     if fit not in FITS:
         raise GaeaError("bad_fit", f"fit {fit!r}", "use " + ", ".join(FITS))
-    data, low, high, empty = read_dem(image_path, cfg)
-    source = f"{data.shape[1]}x{data.shape[0]} DEM"
-    notes = [f"elevation {low:g} to {high:g} m ({high - low:g} m of relief)"]
+    src_path = _allowed(Path(image_path.strip().strip('"')), cfg)
+    data, low, high, empty, info = read_dem_detailed(str(src_path), cfg)
+    orig_h, orig_w = data.shape[:2]
+    relief_m = high - low
+    source = f"{orig_w}x{orig_h} DEM"
+    notes = [f"elevation {low:g} to {high:g} m ({relief_m:g} m of relief)"]
+    transforms: list[dict[str, Any]] = []
     if empty:
-        notes.append(f"{empty} cells without data: set to the lowest elevation")
-    if data.shape[0] != data.shape[1]:
-        notes.append(f"not square: {fit}")
+        notes.append(f"{empty} cells without data: set to the lowest elevation ({low:g} m)")
+        transforms.append(
+            {
+                "op": "nodata_fill",
+                "count": empty,
+                "nodata_tag": info["nodata_tag"],
+                "fill_value_m": low,
+            }
+        )
+    if orig_h != orig_w:
+        if fit == "crop":
+            sq_side = min(orig_w, orig_h)
+            top, left = (orig_h - sq_side) // 2, (orig_w - sq_side) // 2
+            transforms.append(
+                {
+                    "op": "crop",
+                    "from_px": [orig_w, orig_h],
+                    "to_px": [sq_side, sq_side],
+                    "box_px": [left, top, sq_side, sq_side],
+                }
+            )
+            notes.append(f"not square ({orig_w}x{orig_h}): center-cropped to {sq_side}x{sq_side} px")
+        elif fit == "pad":
+            sq_side = max(orig_w, orig_h)
+            top, left = (sq_side - orig_h) // 2, (sq_side - orig_w) // 2
+            transforms.append(
+                {
+                    "op": "pad",
+                    "from_px": [orig_w, orig_h],
+                    "to_px": [sq_side, sq_side],
+                    "offset_px": [left, top],
+                    "pad_value_m": low,
+                }
+            )
+            notes.append(f"not square ({orig_w}x{orig_h}): padded to {sq_side}x{sq_side} px with {low:g} m")
+        else:
+            transforms.append({"op": "stretch", "from_px": [orig_w, orig_h]})
+            notes.append(f"not square ({orig_w}x{orig_h}): stretched to square")
     data = square(data, fit)
+    sq_h, sq_w = data.shape[:2]
     side = pick_size(max(data.shape), size)
-    data = np.clip(resize(data, side, side), 0.0, 1.0)
-    stem = Path(image_path.strip().strip('"')).stem
-    path = save_gray16(data, inputs_dir(cfg), clean_name(name or stem))
-    return Prepared(path, side, side, source, low, high, notes)
+    if (sq_w, sq_h) != (side, side):
+        interp = "lanczos" if side < sq_w else "bicubic"
+        transforms.append(
+            {"op": "resize", "from_px": [sq_w, sq_h], "to_px": [side, side], "interpolation": interp}
+        )
+        notes.append(f"resampled {sq_w}x{sq_h} -> {side}x{side} px ({interp})")
+        data = np.clip(resize(data, side, side), 0.0, 1.0)
+    else:
+        transforms.append(
+            {"op": "resize", "from_px": [sq_w, sq_h], "to_px": [side, side], "interpolation": "none"}
+        )
+
+    auto_width_m, reason = geo.auto_width_for_fit(info, fit)
+    if info["pixel_spacing_m"]:
+        dx_m, dy_m = info["pixel_spacing_m"]
+        notes.append(f"sample spacing {dx_m:g} x {dy_m:g} m (raster {orig_w}x{orig_h} px)")
+    elif info["pixel_spacing"]:
+        dx, dy = info["pixel_spacing"]
+        unit = info["crs"].get("angular_unit") or info["crs"].get("linear_unit") or "units"
+        notes.append(f"sample spacing {dx:g} x {dy:g} {unit} (raster {orig_w}x{orig_h} px)")
+    if auto_width_m is not None:
+        notes.append(f"auto width {auto_width_m:g} m ({reason})")
+    else:
+        notes.append(f"width not auto-applied: {reason}")
+
+    path = save_gray16(data, inputs_dir(cfg), clean_name(name or src_path.stem))
+    meta: dict[str, Any] = {
+        "kind": "dem",
+        "source_path": str(src_path.resolve()),
+        "source_sha256": geo.sha256_file(src_path),
+        "raster_px": [orig_w, orig_h],
+        "output_px": [side, side],
+        "crs": info["crs"],
+        "pixel_spacing": info["pixel_spacing"],
+        "pixel_spacing_m": info["pixel_spacing_m"],
+        "extent_m": info["extent_m"],
+        "origin": info["origin"],
+        "has_rotation": info["has_rotation"],
+        "nodata_tag": info["nodata_tag"],
+        "nodata_count": empty,
+        "base_altitude_m": low,
+        "max_altitude_m": high,
+        "relief_m": relief_m,
+        "normalization": {
+            "mode": "linear_0_1",
+            "dtype": "uint16",
+            "min_norm": 0.0,
+            "max_norm": 1.0,
+            "step_m": relief_m / 65535.0,
+        },
+        "fit": fit,
+        "transforms": transforms,
+        "auto_width_m": auto_width_m,
+        "auto_scale_reason": reason,
+    }
+    write_sidecar(path, meta)
+    return Prepared(path, side, side, source, low, high, notes, meta)
 
 
 def make_mask(

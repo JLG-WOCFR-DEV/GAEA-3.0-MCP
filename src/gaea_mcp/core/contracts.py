@@ -51,3 +51,15 @@ def safe_run_name(stem: str) -> str:
     """
     cleaned = "".join("_" if c in BAD_CHARS else c for c in stem).strip(". ")
     return cleaned[:80] if cleaned else "build"
+
+
+def reconstruct_altitude_m(norm_value: float, base_altitude_m: float, relief_m: float) -> float:
+    """Reconstitue une altitude en mètres à partir d'une hauteur normalisée [0, 1].
+
+    pre: norm_value == norm_value and 0.0 <= norm_value <= 1.0
+    pre: base_altitude_m == base_altitude_m and -12000.0 <= base_altitude_m <= 9000.0
+    pre: relief_m == relief_m and 0.0 < relief_m <= 20000.0
+    post: __return__ == __return__
+    post: base_altitude_m <= __return__ <= base_altitude_m + relief_m + 1e-6
+    """
+    return base_altitude_m + norm_value * relief_m

@@ -24,7 +24,7 @@ from ..strict import make_strict
 from .common import guard, need, reply, size_lines, to_json
 from .preview import pick_output
 
-ImagesAction = Literal["prepare", "make_mask", "crop", "convert_output", "package"]
+ImagesAction = Literal["prepare", "inspect_dem", "make_mask", "crop", "convert_output", "package"]
 
 
 def _made(made: im.Prepared, head: str, extra: list[str], detail: bool) -> str:
@@ -37,10 +37,49 @@ def _made(made: im.Prepared, head: str, extra: list[str], detail: bool) -> str:
             "low": made.low,
             "high": made.high,
             "notes": made.notes,
+            **({"metadata": made.metadata} if made.metadata else {}),
         }
         return to_json(data)
     lines = [f"{head}: {made.path}", *extra, *(f"note: {n}" for n in made.notes)]
     return reply(lines + size_lines())
+
+
+def inspect_dem(image_path: str, fit: str, detail: bool) -> str:
+    info = im.inspect_dem(image_path, fit=fit)
+    if detail:
+        return to_json(info)
+    w, h = info["raster_px"]
+    crs = info["crs"]
+    crs_parts = [
+        p
+        for p in (
+            crs.get("model_type"),
+            f"EPSG:{crs['epsg']}" if crs.get("epsg") else None,
+            crs.get("citation"),
+        )
+        if p
+    ]
+    lines = [
+        f"dem: {info['file']} ({w}x{h} px {info['dtype']})",
+        f"elevation: {info['base_altitude_m']:g}..{info['max_altitude_m']:g} m "
+        f"(relief {info['relief_m']:g} m, 16-bit step {info['uint16_step_m']:.5f} m)",
+        "crs: " + (", ".join(crs_parts) if crs_parts else "unknown"),
+    ]
+    if info["pixel_spacing_m"]:
+        dx, dy = info["pixel_spacing_m"]
+        ex, ey = info["extent_m"]
+        lines.append(f"spacing: {dx:g} x {dy:g} m | extent: {ex:g} x {ey:g} m")
+    elif info["pixel_spacing"]:
+        dx, dy = info["pixel_spacing"]
+        unit = crs.get("angular_unit") or crs.get("linear_unit") or "units"
+        lines.append(f"spacing: {dx:g} x {dy:g} {unit}")
+    if info["nodata_count"] or info["nodata_tag"] is not None:
+        lines.append(f"nodata: tag={info['nodata_tag']}, empty cells={info['nodata_count']}")
+    if info["auto_width_m"] is not None:
+        lines.append(f"auto width ({fit}): {info['auto_width_m']:g} m ({info['auto_scale_reason']})")
+    else:
+        lines.append(f"auto width ({fit}): none ({info['auto_scale_reason']})")
+    return reply(lines)
 
 
 def prepare(
@@ -138,7 +177,8 @@ def register(mcp: MCPServer) -> None:
     @mcp.tool(name="images", structured_output=False)
     def images(
         action: Annotated[
-            ImagesAction, Field(description="prepare | make_mask | crop | convert_output | package")
+            ImagesAction,
+            Field(description="prepare | inspect_dem | make_mask | crop | convert_output | package"),
         ],
         image_path: Annotated[
             str | None, Field(max_length=260, description="full path of a picture or build output")
@@ -194,6 +234,10 @@ def register(mcp: MCPServer) -> None:
             if action == "prepare":
                 return prepare(
                     image_path, image_base64, name, kind, size, blur, invert, fit, normalise, detail
+                )
+            if action == "inspect_dem":
+                return inspect_dem(
+                    need(image_path, "image_path", action), "crop" if fit == "pad" else fit, detail
                 )
             if action == "make_mask":
                 source = need(image_path, "image_path", action)

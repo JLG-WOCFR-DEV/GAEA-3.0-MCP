@@ -121,6 +121,12 @@ def validate(
                 f"{label}: Gaea 3.0.0.3000 Swarm can return the base color unchanged",
                 "compare the output to In before relying on the mix",
             )
+        if node.get("StateOverride") == "Baked" and cfg.major >= 3:
+            warn(
+                "baked_node_swarm",
+                f"{label}: marked Baked; Swarm runs with --IgnoreCache and will recompute this node",
+                "use graph unbake to clear Baked if not needed",
+            )
         count = node.get("PortCount", 2)
         if kind == "Mixer" and (type(count) is not int or count % 2 or not 2 <= count <= 2 * MIXER_LAYERS):
             error("bad_value", f"{label}: invalid Mixer PortCount {count}")

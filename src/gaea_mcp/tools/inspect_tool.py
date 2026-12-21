@@ -10,14 +10,17 @@ from typing import Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from ..core import views
+from ..core import bake, views
 from ..core.graph import find_node
+from ..core.housekeeping import show_size
 from ..core.skeleton import nodes
 from ..core.validator import validate
 from ..strict import make_strict
 from .common import MAX_LINES, guard, need, open_terrain, reply, to_json
 
-InspectAction = Literal["summary", "explain", "find_nodes", "trace_up", "trace_down", "diff", "validate"]
+InspectAction = Literal[
+    "summary", "explain", "find_nodes", "trace_up", "trace_down", "diff", "validate", "bake_state"
+]
 
 
 def _node_rows(doc: dict, found: list[dict], head: str) -> list[str]:
@@ -108,6 +111,33 @@ def inspect_terrain(
             return to_json({"from": str(path), "to": str(second), "changes": lines})
         head = f"{len(lines)} changes from {path.name} to {second.name}:"
         return reply([head, *lines] if lines else [f"no graph changes from {path.name} to {second.name}"])
+    if action == "bake_state":
+        info = bake.read_bake_state(doc, path)
+        if detail:
+            return to_json({"file": str(path), **info})
+        sizing = info["build_sizing"]
+        st = info["state_resolutions"]
+        rt = info["runtime_cache"]
+        gcache = info["cache_inventory"]["gaea_global_cache"]
+        lines = [
+            f"bake_state: {path.name} (Gaea {info['gaea_major']})",
+            f"sizing: resolution={sizing['resolution']} px, bake={sizing['bake_resolution']} px, "
+            f"bucket={sizing['bucket_resolution']} px",
+            f"state: bake={st['bake_resolution']} px, preview={st['preview_resolution']} px, "
+            f"hd={st['hd_resolution']} px",
+            f"runtime: preserve_tiled_cache={rt['preserve_tiled_cache']}, "
+            f"persist_on_save={rt['persist_on_save']}",
+            f"baked nodes: {len(info['baked_nodes'])}, overridden/locked: {len(info['overridden_nodes'])}",
+            f"gaea global cache (read-only): {gcache['files']} files ({show_size(gcache['bytes'])})",
+        ]
+        for bnode in info["baked_nodes"][:4]:
+            lines.append(f"baked: {bnode['id']} {bnode['name']} ({bnode['type']})")
+        for local in info["cache_inventory"]["local_caches"][:3]:
+            lines.append(
+                f"local cache: {local['path']} ({local['files']} files, {show_size(local['bytes'])})"
+            )
+        lines.append(f"note: {info['swarm_note']}")
+        return reply(lines)
     issues = validate(doc)
     errors = sum(1 for i in issues if i.level == "error")
     if detail:
@@ -125,7 +155,10 @@ def register(mcp: MCPServer) -> None:
     def inspect(
         action: Annotated[
             InspectAction,
-            Field(description="summary | explain | find_nodes | trace_up | trace_down | diff | validate"),
+            Field(
+                description="summary | explain | find_nodes | trace_up | "
+                "trace_down | diff | validate | bake_state"
+            ),
         ],
         file: Annotated[
             str, Field(max_length=260, description="terrain name (alpine or alpine_v003) or path")
