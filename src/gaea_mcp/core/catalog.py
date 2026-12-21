@@ -175,7 +175,7 @@ def _parse_param(flub: dict[str, Any], group: str) -> Param:
     values = [f for f in flub.get("Flubs") or [] if f.get("Type") == "EnumValue"]
     return Param(
         name=flub["Name"],
-        type=PARAM_TYPES.get(kind, kind),
+        type=PARAM_TYPES.get(kind, kind) or "str",
         description=(flub.get("Description") or "").strip(),
         group=group,
         enum=tuple(v["Name"] for v in values),

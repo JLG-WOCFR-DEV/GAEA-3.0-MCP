@@ -203,8 +203,13 @@ def edit_vars(
         if kind in ("Int", "Float") and (min is None or max is None):
             raise GaeaError("missing_argument", f"A {kind} variable needs min and max", "pass min and max")
         if kind == "Int":
+            assert min is not None and max is not None
             value, min, max = int(value), int(min), int(max)  # noqa: A001
         if kind == "Color":
+            if not isinstance(value, list | tuple):
+                raise GaeaError(
+                    "bad_value", f"Color variable needs [r, g, b], got {value!r}", "pass [r, g, b]"
+                )
             value = tuple(value)
         ft.add_variable(doc, name, kind, value, minimum=min, maximum=max, choices=choices)
         lines = ["added " + _line(doc, _variables(doc)[name])]

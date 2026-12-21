@@ -376,7 +376,7 @@ def set_mixer_layer(node: dict[str, Any], index: int, values: Mapping[str, Any])
                 )
         if key == "BlendMode":
             found = coerce(ParamInfo("BlendMode", True, "enum", BLEND_MODES), value, "Mixer")
-        if key == "Order" and not 0 <= found < MIXER_LAYERS:
+        if key == "Order" and (not isinstance(found, int) or not 0 <= found < MIXER_LAYERS):
             raise GaeaError("bad_value", "Mixer layer order must be 0..14")
         checked[key] = found
     _grow_mixer(node, index)

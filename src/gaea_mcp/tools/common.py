@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ..config import GAEA_NOT_FOUND_FIX, Config, get_config
 from ..core.errors import GaeaError, failure_of
@@ -18,6 +18,7 @@ from ..core.serializer import read_terrain
 from ..core.validator import check
 
 log = logging.getLogger("gaea_mcp.tools")
+T = TypeVar("T")
 
 MAX_LINES = 15
 MAX_WARNINGS = 4
@@ -68,7 +69,7 @@ def failed(tool: str, action: str, exc: BaseException) -> str:
     return error.line()
 
 
-def need(value: Any, name: str, action: str) -> Any:
+def need(value: T | None, name: str, action: str) -> T:
     if value is None or value == "":
         raise GaeaError("missing_argument", f"{action} needs {name}", f"pass {name}")
     return value

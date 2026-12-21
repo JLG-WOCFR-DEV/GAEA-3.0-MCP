@@ -704,7 +704,7 @@ def apply_g3_schema(
             if "ports" in cls:
                 node["ports"], node["port_display"] = _class_ports(cls)
                 node.pop("port_variants", None)
-        info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
+        info = catalog.nodes.get(DISPLAY_NAMES.get(name) or name)
         have = {norm(k) for k in params} | {norm(f.get("gui", "")) for f in params.values()}
         added: dict[str, dict[str, Any]] = {}
         for key, param in gui_names(props, info).items():
@@ -733,7 +733,7 @@ def apply_g3_schema(
         node["params"] = params
     for name, node in data["nodes"].items():
         props = schema["nodes"].get(name, {}).get("params", {})
-        info = catalog.nodes.get(DISPLAY_NAMES.get(name, name))
+        info = catalog.nodes.get(DISPLAY_NAMES.get(name) or name)
         matched_gui = gui_names(props, info)
         labels = {norm(p.name): p.name for p in info.params} if info else {}
         for key, prop in props.items():

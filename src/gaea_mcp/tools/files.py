@@ -827,7 +827,7 @@ def register(mcp: MCPServer) -> None:
                 description="archive, promote overwrite / outside, real sandbox_clean, allow_folder. " + RISKY
             ),
         ] = False,
-        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_files)] = None,  # asked of the user
+        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_files)] = None,  # type: ignore[assignment]
     ) -> str:
         """Terrain files, versions, sandbox upkeep, presets, macros. Risky: ask the user before passing confirm=true."""  # noqa: E501
         if action == "sandbox_clean" and not dry_run:

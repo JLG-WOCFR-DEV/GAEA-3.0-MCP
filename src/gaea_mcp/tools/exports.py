@@ -280,7 +280,7 @@ def _add_export_node(
 
 
 def _apply_preset(doc: dict[str, Any], preset: str) -> list[str]:
-    formats = PRESETS[preset]
+    preset_formats = PRESETS[preset]
     marked = [n for n in nodes(doc).values() if isinstance(n.get("SaveDefinition"), dict)]
     lines = []
     if not marked:  # nothing chosen yet: the ends of the graph are what the terrain is
@@ -295,8 +295,9 @@ def _apply_preset(doc: dict[str, Any], preset: str) -> list[str]:
     for node in marked:
         kind = _kind(node)  # before the format changes: an 8-bit format is one of the signs of a colour map
         before = formats.name(node["SaveDefinition"].get("Format"), formats.g3_node(node))
-        _set_format(doc, node, formats[kind])
-        change = formats[kind] if before == formats[kind] else f"{before} -> {formats[kind]}"
+        target = preset_formats[kind]
+        _set_format(doc, node, target)
+        change = target if before == target else f"{before} -> {target}"
         lines.append(f"{views.label(node)}: {kind}, {change}, {_files(node)}")
     return [f"preset {preset}: {len(marked)} exports. {PRESET_NOTES[preset]}", *lines]
 

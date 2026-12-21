@@ -26,7 +26,13 @@ dependencies = [
 gaea-mcp = "gaea_mcp.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "crosshair-tool>=0.0.118",
+    "hypothesis>=6.177.1",
+    "pyright>=1.1.414",
+    "pytest",
+    "ruff",
+]
 
 [build-system]
 requires = ["hatchling"]

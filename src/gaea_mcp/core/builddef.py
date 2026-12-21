@@ -72,8 +72,9 @@ def has(build: dict[str, Any], key: str) -> bool:
     return get(build, key, sentinel) is not sentinel
 
 
-def resolution(doc: dict[str, Any]) -> int | None:
-    return get(definition(doc), "Resolution")
+def resolution(doc: dict[str, Any]) -> int:
+    value = get(definition(doc), "Resolution")
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def flat(build: dict[str, Any]) -> dict[str, Any]:

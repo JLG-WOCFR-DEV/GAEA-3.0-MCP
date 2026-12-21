@@ -262,7 +262,8 @@ def encode(
     if max(image.size) > size:
         scale = size / max(image.size)
         image = image.resize(
-            (max(1, round(image.width * scale)), max(1, round(image.height * scale))), PILImage.LANCZOS
+            (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
+            PILImage.Resampling.LANCZOS,
         )
     buffer = io.BytesIO()
     if png:

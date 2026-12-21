@@ -206,7 +206,8 @@ def edit_settings(
         ft.edit_region(doc, need(name, "name", action), color=_color(color, action))
         lines = ["recoloured " + _region_line(next(r for r in _regions(doc) if r["Name"] == name))]
     else:  # delete_region
-        region = _region_named(doc, need(name, "name", action))
+        name = need(name, "name", action)
+        region = _region_named(doc, name)
         if not must_confirm(answer, _delete_question(region, path.name), confirm):
             return "not confirmed: nothing was deleted"
         ft.remove_region(doc, name)
@@ -294,7 +295,9 @@ def register(mcp: MCPServer) -> None:
         ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
         confirm: Annotated[bool, Field(description="delete_region. " + RISKY)] = False,
-        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_settings)] = None,  # asked of the user
+        confirmed: Annotated[
+            ElicitationResult[Any], Resolve(confirm_settings)
+        ] = None,  # type: ignore[assignment]
     ) -> str:
         """Build settings, build profiles and regions of a terrain. Risky: ask the user before passing confirm=true."""  # noqa: E501
         return guard(

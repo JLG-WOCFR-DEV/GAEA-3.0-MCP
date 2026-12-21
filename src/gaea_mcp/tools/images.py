@@ -122,7 +122,11 @@ def package(file: str | None, job: str | None, name: str | None, detail: bool) -
     lines = [
         f"package: {made['path']}",
         f"{made['files']} files, {hk.show_size(made['bytes'])}: {terrain.name}"
-        + (f" + {len(files)} outputs of {build.name}" if files else " (no finished build: terrain only)"),
+        + (
+            f" + {len(files)} outputs of {build.name}"
+            if files and build
+            else " (no finished build: terrain only)"
+        ),
         "still writing in the background (large package)" if made["writing"] else "",
     ]
     return reply(lines + size_lines(cfg))

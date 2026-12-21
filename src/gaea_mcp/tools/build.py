@@ -198,6 +198,7 @@ def start_builds(
             resolution = own
         swarm_resolution = resolution
     check_resolution(resolution)
+    assert resolution is not None
     if resolution >= CONFIRM_FROM and action != "region":
         question = _big_question(action, file, resolution, profile, count, values)
         if not must_confirm(answer, question or f"Build {path.name} at {resolution} px", confirm):
@@ -509,7 +510,7 @@ def register(mcp: MCPServer) -> None:
             str | None, Field(max_length=60, description="region: its name (the user is asked first)")
         ] = None,
         confirm: Annotated[bool, Field(description="8192 px or more, region. " + RISKY)] = False,
-        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_build)] = None,  # asked of the user
+        confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_build)] = None,  # type: ignore[assignment]
     ) -> str:
         """Build with Swarm as a background job: start, variations, sweep, region. Risky: ask the user before passing confirm=true."""  # noqa: E501
         # 8192 px and more, and every region build: the user is asked first (confirm_build).

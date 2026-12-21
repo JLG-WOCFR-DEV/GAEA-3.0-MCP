@@ -144,7 +144,11 @@ def resize(data: np.ndarray, width: int, height: int) -> np.ndarray:
         return np.dstack([resize(data[:, :, c], width, height) for c in range(data.shape[2])])
     image = PILImage.fromarray(np.ascontiguousarray(data, dtype=np.float32), mode="F")
     smaller = width < data.shape[1]
-    return np.asarray(image.resize((width, height), PILImage.LANCZOS if smaller else PILImage.BICUBIC))
+    return np.asarray(
+        image.resize(
+            (width, height), PILImage.Resampling.LANCZOS if smaller else PILImage.Resampling.BICUBIC
+        )
+    )
 
 
 def square(data: np.ndarray, fit: str = "pad") -> np.ndarray:
@@ -281,7 +285,8 @@ def read_dem(image_path: str, cfg: Config | None = None) -> tuple[np.ndarray, fl
         with tifffile.TiffFile(path) as tif:
             page = tif.pages[0]
             grid = np.asarray(page.asarray(), dtype=np.float64)
-            tag = page.tags.get("GDAL_NODATA")
+            tags = getattr(page, "tags", None)
+            tag = tags.get("GDAL_NODATA") if tags is not None else None
             nodata = float(str(tag.value).strip().strip("\x00")) if tag is not None else None
     except Exception as exc:  # noqa: BLE001 - any decoder failure is one error for the caller
         raise GaeaError(

@@ -540,6 +540,7 @@ class JobManager:
                 for line in _read(found).splitlines()
                 if any(mark in line.lower() for mark in FAILURE_MARKS)
             ][:10]
+        report: dict[str, Any] = {}
         if g3:
             report = read_report(buildpath)
             if found:

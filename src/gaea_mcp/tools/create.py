@@ -232,7 +232,7 @@ def register(mcp: MCPServer) -> None:
             str | None, Field(max_length=200, description="project name or full folder; default: sandbox")
         ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
-        chosen: Annotated[ElicitationResult[Any], Resolve(confirm_preset)] = None,  # asked of the user
+        chosen: Annotated[ElicitationResult[Any], Resolve(confirm_preset)] = None,  # type: ignore[assignment]
     ) -> str:
         """Create a terrain file from a GraphSpec, a preset (knobs + seed) or a picture; a new version."""
 
