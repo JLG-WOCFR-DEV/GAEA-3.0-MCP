@@ -74,7 +74,7 @@ def _code(work) -> str:
 
 
 def test_version():
-    assert __version__ == "2.4.0"
+    assert tuple(map(int, __version__.split("."))) >= (2, 4, 0)
 
 
 # -- scale -----------------------------------------------------------------------------------------

@@ -3,6 +3,28 @@
 **GAEA 3.0 - MCP** — Gaea 3.0 port & v2.x development by **Jérôme Le Gousse** (JLG-WOCFR-DEV).
 Original Gaea 2 creator: Thilothaman Viswesvaran — thiloth.studio@gmail.com.
 
+## 2.5.0 — 2026-12-22
+
+- **`create from_dem` keeps the survey (`style=faithful`, now its default).** The height map and the colour
+  are written from the untouched relief; the erosion only makes the `Mask_Deposits` and `Mask_Flow` masks, a
+  slope node makes `Mask_Cliffs`. **Before, `from_dem` eroded the relief (`natural`): pass `style=natural` for
+  the former result.** On a 4096 m LiDAR tile 95% of the terrain is within 0.55 m of the survey at 1024 px
+  and within 0.005 m at 4096 px; with the mildest erosion that figure is above 60 m.
+- **Deformation in the manifest and in `jobs status`.** Every build with one imported height map gets a
+  `fidelity` block (median, 95th percentile and largest distance in metres). Above the limit (0.2% of the
+  relief, at least 1 m; `GAEA_MCP_DEFORMATION_WARN_M` to choose another) the status is a warning.
+- **`images make_mask mode=river`** (`core/river.py`): the river bed followed from edge to edge, in one piece,
+  with a level that only falls. Written with a height map whose bed is opened where the survey covers it.
+  `river_from`, `river_to` and `depth_m` correct it by hand. A mask cut at one altitude floods one end of a
+  river and dries the other.
+- **`exports to_blender`** (`core/blender.py`): a build becomes a `.blend` in true metres with its maps beside
+  it, heights and masks declared as data, the river, one sun for the lamp and the sky, and the real-world
+  origin (base altitude, EPSG, centre). The saved file is opened again and measured: heights, four corners,
+  vertical direction, width, colour spaces, files, sun. Blender 5.x is found in Program Files, or named by
+  `GAEA_MCP_BLENDER_PATH`; it runs without a window.
+- `build_manifest.json` is written in one step, and `jobs status` waits for it right after a build.
+- README: how to start the server when several clients share one clone (no reinstall at each start).
+
 ## 2.4.0 — 2026-12-22
 
 - **Real scale in every preview and slope.** Hillshades, `preview stats` and `images make_mask mode=slope`

@@ -6,6 +6,10 @@ A height map, a sketch or an aerial picture is prepared (core/images) and read b
 File -> Autolevel -> Erosion2 -> SatMap (File node: absolute path, Relative Path off). On Gaea 3 the
 spec is rewritten (core/g3compat) to Import -> Adjust (Autolevel) -> Erosion2 -> Colorize (SatMaps).
 
+``faithful`` keeps a survey as it is: the height map is written before any erosion, and the erosion only
+serves to find where water runs and debris settles (masks). Erosion moves a real relief by tens of metres,
+even at its lowest setting.
+
 A photo holds no heights and there is no depth model, so for a photo the answer is a short
 checklist: the model looks at the picture and picks a preset and knobs.
 """
@@ -27,14 +31,82 @@ STYLES: dict[str, dict[str, float]] = {
 }
 
 
+FAITHFUL = "faithful"
+CLIFF_DEG = 50.0
+GROUND = {
+    "Mode": "Gradient",
+    "Start": {"R": 0.10, "G": 0.13, "B": 0.07},
+    "End": {"R": 0.42, "G": 0.40, "B": 0.28},
+}
+ROCK = {
+    "Mode": "Gradient",
+    "Start": {"R": 0.50, "G": 0.49, "B": 0.46},
+    "End": {"R": 0.84, "G": 0.83, "B": 0.80},
+}
+
+
+def faithful_spec(image: Path, name: str, resolution: int | None = None, major: int = 3) -> dict[str, Any]:
+    """The GraphSpec that writes ``image`` as it is, with cliff, flow and deposit masks and a colour map."""
+    mask = {"intent": "Mask", "format": "PNG16"}
+    if major >= 3:  # plain ground, then limestone on the cliffs: a SatMap draws agate bands on a real relief
+        colour = [
+            {"id": "g", "type": "Colorize", "name": "Ground_color", "params": GROUND},
+            {"id": "c", "type": "Colorize", "name": "Rock_color", "params": {**ROCK, "Mask": "Custom"}},
+        ]
+        wires = [
+            {"from": "a", "to": "g"},
+            {"from": "g", "to": "c"},
+            {"from": "a", "to": "c", "to_port": "Height"},
+            {"from": "s", "to": "c", "to_port": "Custom"},
+        ]
+    else:
+        colour = [{"id": "c", "type": "SatMap", "params": {"LibraryItem": 176}}]
+        wires = [{"from": "a", "to": "c"}]
+    return {
+        "name": name,
+        **({"resolution": resolution} if resolution else {}),
+        "nodes": [
+            {"id": "f", "type": "File", "params": {"FileName": str(image)}},
+            {"id": "a", "type": "Autolevel", "name": "Relief"},
+            {
+                "id": "s",
+                "type": "Slope",
+                "name": "Cliffs",
+                "params": {"Range": [CLIFF_DEG, 90.0], "Falloff": 6.0},
+            },
+            {"id": "e", "type": "Erosion2", "name": "Erosion_for_masks", "params": dict(STYLES["subtle"])},
+            {"id": "d", "type": "Autolevel", "name": "Deposits"},
+            {"id": "w", "type": "Autolevel", "name": "Flow"},
+            *colour,
+        ],
+        "edges": [
+            {"from": "f", "to": "a"},
+            {"from": "a", "to": "s"},
+            {"from": "a", "to": "e"},
+            {"from": "e", "from_port": "Deposits", "to": "d"},
+            {"from": "e", "from_port": "Flow", "to": "w"},
+            *wires,
+        ],
+        "exports": [
+            {"node": "a", "filename": "Height", "format": "PNG16"},
+            {"node": "s", "filename": "Mask_Cliffs", **mask},
+            {"node": "d", "filename": "Mask_Deposits", **mask},
+            {"node": "w", "filename": "Mask_Flow", **mask},
+            {"node": "c", "filename": "Color", "format": "PNG8"},
+        ],
+    }
+
+
 def heightmap_spec(
-    image: Path, name: str, style: str = "natural", resolution: int | None = None
+    image: Path, name: str, style: str = "natural", resolution: int | None = None, major: int = 3
 ) -> dict[str, Any]:
     """The GraphSpec that reads ``image`` (a prepared height map) and erodes and colours it.
 
     Written with Gaea 2's nodes; on Gaea 3 graph.from_spec rewrites them (core/g3compat)."""
+    if style == FAITHFUL:
+        return faithful_spec(image, name, resolution, major)
     if style not in STYLES:
-        raise GaeaError("bad_style", f"style {style!r}", "use " + ", ".join(STYLES))
+        raise GaeaError("bad_style", f"style {style!r}", "use " + ", ".join((FAITHFUL, *STYLES)))
     return {
         "name": name,
         **({"resolution": resolution} if resolution else {}),

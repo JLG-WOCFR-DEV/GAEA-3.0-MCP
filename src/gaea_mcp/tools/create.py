@@ -26,7 +26,7 @@ from ..core.catalog import norm
 from ..core.errors import GaeaError
 from ..core.graph import edges, exports, from_spec
 from ..core.recipes import build_spec, get_preset, load_presets, rank_presets
-from ..core.reference import heightmap_spec, photo_checklist
+from ..core.reference import FAITHFUL, heightmap_spec, photo_checklist
 from ..core.sandbox import clean_name
 from ..core.skeleton import nodes
 from ..core.templates import get_templates
@@ -36,7 +36,7 @@ from .confirm import answer_data, can_ask, verdict
 
 CreateAction = Literal["from_spec", "from_preset", "from_heightmap", "from_dem", "from_reference"]
 Kind = Literal["heightmap", "sketch", "aerial", "photo"]
-Style = Literal["natural", "dramatic", "subtle"]
+Style = Literal["faithful", "natural", "dramatic", "subtle"]
 
 
 class _Strict(BaseModel):
@@ -178,7 +178,7 @@ def create_from_image(
     action: str,
     image_path: str,
     kind: str = "heightmap",
-    style: str = "natural",
+    style: str | None = None,
     invert: bool = False,
     seed: int | None = None,
     name: str | None = None,
@@ -189,6 +189,7 @@ def create_from_image(
 ) -> str:
     """Prepare a picture and write the terrain that reads it; a photo gets the checklist instead."""
     cfg = get_config()
+    style = style or (FAITHFUL if action == "from_dem" else "natural")
     source = Path(image_path.strip().strip('"'))
     if kind == "photo":
         data, _, _ = im.read_source(str(source), None, cfg)
@@ -211,8 +212,12 @@ def create_from_image(
         made.width = made.height = im.image_size(made.path)[0]
     else:
         made = im.prepare(str(source), None, name, invert=invert, kind=kind, cfg=cfg)
-    spec = heightmap_spec(made.path, clean_name(name or source.stem), style, max(1024, made.width))
+    spec = heightmap_spec(made.path, clean_name(name or source.stem), style, max(1024, made.width), cfg.major)
     extra = [f"input: {made.path} ({made.width} px from {made.source})"]
+    if style == FAITHFUL:
+        extra.append("faithful: the height map is written before the erosion, which only makes masks")
+    elif action == "from_dem":
+        extra.append(f"warning: style {style} erodes the surveyed relief; style=faithful keeps it")
     if physical:
         spec.update(width_m=physical["Width"], relief_m=physical["Height"])
         extra.append(f"terrain width {physical['Width']} m, vertical span {physical['Height']} m")
@@ -248,7 +253,13 @@ def register(mcp: MCPServer) -> None:
         kind: Annotated[
             Kind, Field(description="from_reference: heightmap | sketch | aerial | photo (photo: checklist)")
         ] = "heightmap",
-        style: Annotated[Style, Field(description="picture actions: how strong the erosion is")] = "natural",
+        style: Annotated[
+            Style | None,
+            Field(
+                description="picture actions: faithful (from_dem default: heights untouched, erosion only "
+                "for masks) | subtle | natural (default of the others) | dramatic"
+            ),
+        ] = None,
         width_m: Annotated[
             float | None, Field(strict=True, description="Image imports: width in metres, with relief_m")
         ] = None,

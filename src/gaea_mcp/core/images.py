@@ -28,6 +28,7 @@ from PIL import Image as PILImage
 from ..config import Config, get_config
 from . import geo, imaging, scale
 from .errors import GaeaError
+from .river import River, find_river
 from .sandbox import clean_name, clean_run_name, next_version, today_dir
 
 log = logging.getLogger("gaea_mcp.images")
@@ -696,3 +697,59 @@ def package(
     worker.start()
     worker.join(ZIP_WAIT_S)
     return {"path": target, "files": len(entries), "bytes": total, "writing": worker.is_alive()}
+
+
+def make_river(
+    image_path: str,
+    name: str | None = None,
+    depth_m: float = 0.6,
+    start: list[float] | None = None,
+    end: list[float] | None = None,
+    width_m: float | None = None,
+    relief_m: float | None = None,
+    cfg: Config | None = None,
+) -> tuple[Prepared, Path, River]:
+    """The river of a height map: its mask, the height map with the bed opened, and the measures.
+
+    The opened map keeps the sidecar of its source, so its scale and altitudes stay known."""
+    cfg = cfg or get_config()
+    data, source, stem = read_source(image_path, None, cfg)
+    path = Path(image_path.strip().strip('"'))
+    measured = scale.for_output(path, width_m, relief_m)
+    if not measured.known:
+        raise GaeaError("no_scale", "The width and relief are unknown", "pass width_m and relief_m")
+    height = np.clip(to_gray(data), 0.0, 1.0).astype(np.float32)
+    height_m = height * measured.relief_m
+    found = find_river(
+        height_m,
+        measured.width_m,
+        depth_m,
+        inlet=(start[0], start[1]) if start else None,
+        outlet=(end[0], end[1]) if end else None,
+    )
+    opened = found.carve(height_m, measured.width_m / height.shape[1]) / measured.relief_m
+    base = clean_name(name or f"{stem}_river")
+    mask = save_gray16(found.mask.astype(np.float32), inputs_dir(cfg), f"{base}_mask")
+    ground = save_gray16(opened, inputs_dir(cfg), f"{base}_height")
+    meta = dict(read_sidecar(path) or {})
+    if meta:
+        meta["transforms"] = [*meta.get("transforms", []), {"op": "open_river_bed", "depth_m": depth_m}]
+    else:
+        meta = {
+            "kind": "heightmap",
+            "auto_width_m": measured.width_m,
+            "relief_m": measured.relief_m,
+            "base_altitude_m": measured.base_m,
+            "max_altitude_m": None if measured.base_m is None else measured.base_m + measured.relief_m,
+        }
+    write_sidecar(ground, meta)
+    numbers = {
+        "width_m": measured.width_m,
+        "opened_height": str(ground),
+        "length_m": round(found.length_m, 1),
+        "fall_m": round(found.fall_m, 2),
+        "covered_pct": round(100 * found.covered, 1),
+        "area_m2": round(float(found.mask.sum()) * (measured.width_m / height.shape[1]) ** 2),
+    }
+    made = Prepared(mask, height.shape[1], height.shape[0], source, notes=list(found.notes), metadata=numbers)
+    return made, ground, found

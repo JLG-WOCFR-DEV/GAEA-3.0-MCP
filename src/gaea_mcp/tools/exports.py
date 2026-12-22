@@ -18,18 +18,20 @@ from typing import Annotated, Any, Literal
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from ..config import get_config
+from ..config import Config, get_config
+from ..core import blender, formats, views
 from ..core import features as ft
-from ..core import formats, views
 from ..core import graph as g
+from ..core import housekeeping as hk
 from ..core.errors import GaeaError
-from ..core.sandbox import check_write_folder, split_version
+from ..core.sandbox import check_write_folder, clean_name, resolve_terrain, split_version, target_dir
 from ..core.skeleton import nodes
+from ..core.swarm import ACTIVE, get_manager
 from ..core.templates import get_templates
 from ..strict import make_strict
 from .common import guard, need, open_terrain, reply, save, to_json
 
-ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset"]
+ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset", "to_blender"]
 Preset = Literal["unreal", "unity", "blender", "houdini"]
 Intent = Literal["Heightfield", "Mask", "Color"]
 # File extensions Swarm 2.3.0.1 and 3.0.0.3000 wrote in test builds; other formats are shown by name only.
@@ -302,6 +304,73 @@ def _apply_preset(doc: dict[str, Any], preset: str) -> list[str]:
     return [f"preset {preset}: {len(marked)} exports. {PRESET_NOTES[preset]}", *lines]
 
 
+def _build_of(file: str, cfg: Config) -> Path:
+    """The finished build meant by a job id, a build folder, one of its files, or a terrain name."""
+    text = file.strip().strip('"')
+    path = Path(text)
+    if path.is_absolute() and path.suffix.lower() != ".terrain":
+        folder = path if path.is_dir() else path.parent
+        if folder.is_dir():
+            return folder
+        raise GaeaError("file_not_found", f"{path} not found", "pass a build folder, a job id or a terrain")
+    if re.fullmatch(r"j[0-9a-f]{4,12}", text):
+        job = get_manager().get(text)
+        if job.state in ACTIVE:
+            raise GaeaError("job_not_finished", f"{job.id} is {job.state}", f"jobs status job={job.id}")
+        return Path(job.buildpath)
+    terrain = resolve_terrain(text, cfg)
+    build = hk.find_build(terrain, cfg)
+    if build is None:
+        raise GaeaError("no_build", f"{terrain.name} has no finished build", "build start, then try again")
+    return build
+
+
+def to_blender(
+    file: str,
+    save_to: str | None = None,
+    name: str | None = None,
+    river: bool = True,
+    sun: list[float] | None = None,
+    vertices: int | None = None,
+    detail: bool = False,
+) -> str:
+    """A build as a Blender scene; the saved file is opened again and measured."""
+    cfg = get_config()
+    build = _build_of(file, cfg)
+    label = clean_name(name or build.name)
+    folder = target_dir(save_to, cfg) / f"{label}_blender"
+    check_write_folder(folder, cfg)
+    made = blender.make_scene(
+        build, folder, label, river, (sun[0], sun[1]) if sun else (161.0, 55.0), vertices, cfg=cfg
+    )
+    if detail:
+        return to_json(made)
+    origin, water = made["origin"], made["river"]
+    failed = [key for key, good in made["checks"].items() if not good]
+    corners = " ".join(f"{key} {gap:+g}" for key, gap in made["corners_m"].items())
+    return reply(
+        [
+            f"blender: {made['blend']}",
+            f"{made['width_m']:g} m wide, relief {made['relief_m']:g} m, {made['vertices']} vertices, "
+            f"{made['maps']} maps, Blender {made['blender']}",
+            f"z = 0 is {origin['base_altitude_m']:g} m of altitude"
+            if origin.get("base_altitude_m") is not None
+            else "",
+            f"centre: EPSG:{origin['epsg']} {origin['center_easting']:.1f}, {origin['center_northing']:.1f}"
+            if "epsg" in origin
+            else "",
+            f"river: {water['length_m']} m long, falls {water['fall_m']} m; the ground covered it on "
+            f"{water['covered_pct']}% of the course and was opened ({water['lowered_pct']}% of the terrain)"
+            if water
+            else "",
+            f"reopened and measured: heights within {made['max_gap_m']:g} m, corners (m) {corners}",
+            f"warning: these checks failed: {', '.join(failed)}" if failed else "all checks passed",
+            f"picture: {made['preview']}" if made["preview"] else "",
+            *(f"note: {note}" for note in made["notes"]),
+        ]
+    )
+
+
 def edit_exports(
     action: str,
     file: str,
@@ -361,10 +430,15 @@ def register(mcp: MCPServer) -> None:
     def exports(
         action: Annotated[
             ExportsAction,
-            Field(description="list | mark_node | mark_port | add_export_node | apply_preset"),
+            Field(description="list | mark_node | mark_port | add_export_node | apply_preset | to_blender"),
         ],
         file: Annotated[
-            str, Field(max_length=260, description="terrain name (alpine or alpine_v003) or path")
+            str,
+            Field(
+                max_length=260,
+                description="terrain name (alpine or alpine_v003) or path; to_blender: also a job id or a "
+                "build folder",
+            ),
         ],
         node: Annotated[int | str | None, Field(description="node id or name")] = None,
         port: Annotated[
@@ -398,9 +472,33 @@ def register(mcp: MCPServer) -> None:
                 description="project or full folder; default: sandbox, or next to an outside file",
             ),
         ] = None,
+        name: Annotated[
+            str | None, Field(max_length=80, description="to_blender: scene name; default: the build's")
+        ] = None,
+        river: Annotated[
+            bool, Field(description="to_blender: find the river, open its bed and add its water")
+        ] = True,
+        sun: Annotated[
+            list[float] | None,
+            Field(
+                min_length=2,
+                max_length=2,
+                description="to_blender: [azimuth, elevation] in degrees, 180 = south; default [161, 55]",
+            ),
+        ] = None,
+        vertices: Annotated[
+            int | None,
+            Field(
+                ge=64, le=4096, description="to_blender: grid points per side; default: map size, max 2048"
+            ),
+        ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
     ) -> str:
-        """What a build writes: list, mark a node or one port, add an Export node, apply an engine preset."""
+        """What a build writes: list, mark nodes or ports, Export nodes, engine presets, a Blender scene."""
+        if action == "to_blender":
+            return guard(
+                "exports", action, lambda: to_blender(file, save_to, name, river, sun, vertices, detail)
+            )
         return guard(
             "exports",
             action,

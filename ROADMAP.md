@@ -10,8 +10,8 @@ La priorité est de pouvoir refaire un terrain à partir d’un relevé réel, p
 | 2.2.1 | Échelle physique en mètres | ✅ Livré |
 | 2.3 | Imports reproductibles, manifeste, Bake, cache | ✅ Livré |
 | **2.4** | **Retour visuel et mesures** | ✅ **Livré** |
-| 2.5 | Fidélité au relevé, rivières, mélange des couleurs | Prochaine étape |
-| 2.6 | Blender, Unreal, macros natives | Planifié |
+| 2.5 | Fidélité au relevé, rivière, passerelle Blender | ✅ Livrée |
+| 2.6 | Canopée, alentours, Unreal, Mixer, macros natives | Planifié |
 | 3.0 | Pilotage de Gaea ouvert | Faisabilité à vérifier |
 
 ## 2.4.0 · Retour visuel et mesures ✅ Livré
@@ -40,21 +40,37 @@ Essais à 1 024 px, comparés au relevé (4 096 × 706 m).
 - Les dépôts d’érosion au milieu de la gorge coïncident avec l’interruption du masque d’eau.
 - Le résultat de l’érosion dépend de la résolution : entre 1 024 et 4 096 px, le masque de falaises ne se recouvre qu’à 74 %. Un essai en petit ne valide pas un build final.
 
-## 2.5 · Fidélité au relevé, rivières et mélange
+## 2.5.0 · Fidélité au relevé, rivière et passerelle Blender ✅ Livrée
 
-1. **Garder le relevé intact.** Proposer dans `create from_dem` un graphe « fidèle » : hauteur exportée avant l’érosion, érosion réservée aux masques d’écoulement et de dépôts. *Critère : 95 % du terrain à moins de 1 m du relevé, à 1 024 et à 4 096 px.*
-2. **Alerter sur la déformation.** Écrire dans le manifeste l’écart entre la sortie et l’entrée, et avertir au-delà d’un seuil choisi. *Critère : le build Duration 6 du Verdon est signalé, le build sans érosion ne l’est pas.*
-3. **Séparer lit de rivière et fond de vallée.** Sélection par hauteur, pente et connexité, avec une ligne hydrographique fournie par l’utilisateur si besoin. Livrer le masque brut avec la variante affinée. *Critère : lit continu d’un bord à l’autre de la tuile, vérifié sur une référence indépendante.*
-4. **Contrôler Mixer.** Comparer la base et la sortie avec une couche très contrastée, puis avec la couche 15 (`preview compare` donne maintenant l’écart de couleur). Sur Swarm 3.0.0.3000 la couleur peut rester identique, y compris sur un exemple livré avec Gaea. Conserver l’avertissement tant que ce test échoue ; évaluer une variante avec `Combine`, sans remplacer le graphe d’origine.
-5. **Rendre la couverture vérifiable.** Pour chaque entrée du catalogue, distinguer modèle disponible, écriture, relecture, build et effet mesuré. Point de départ : 170 modèles pour 176 entrées, 1 369 libellés reliés sur 1 389, 917 plages numériques. Qualifier les 20 libellés restants, y compris les commandes d’interface.
-6. **Défauts du relevé.** Repérer les facettes de triangulation de l’IGN et proposer un lissage limité à ces zones par un masque.
+Quatre points de la feuille de route sont faits. Mesures prises le 22 décembre 2026 sur la tuile du Verdon.
 
-## 2.6 · Échanges et macros natives
+| Point | Critère | Mesure |
+|---|---|---|
+| `create from_dem` fidèle par défaut | 95 % du terrain à moins de 1 m, à 1 024 et 4 096 px | 0,55 m et 0,005 m |
+| Déformation dans le manifeste et `jobs status` | Duration 6 signalé, sans érosion non signalé | 61 à 69 m, signalé ; 0,55 m, non signalé |
+| Lit de rivière (`make_mask mode=river`) | continu d’un bord à l’autre, vérifié sur une référence indépendante | un seul tenant, 5,9 km, 47 m de chute ; 81 % du lit sans arbre dans le modèle de canopée IGN, contre 43 % pour la tuile |
+| Passerelle `exports to_blender` | quatre coins, axe vertical, unités, origine, réouverture | hauteurs relues à 2 cm près à 4 096 px, coins exacts, altitude et Lambert-93 conservés |
 
-- **Blender.** Lire le manifeste, déclarer hauteurs et masques en données non colorimétriques, conserver l’origine et les unités. Vérifier une sauvegarde et une réouverture, les quatre coins, le sens de l’axe vertical de l’image et le dénivelé. Comparer les altitudes à celles de la carte effectivement exportée.
-- **Unreal.** Tester les tailles compatibles avec Landscape, le facteur vertical et la correspondance des couches. Vérifier l’import d’une tuile puis les raccords de deux tuiles dans un projet de test.
-- **Macros.** Partir d’une archive native et d’un terrain de référence créés dans Gaea. Vérifier identifiant, version, dépendances et ports avant toute instanciation. Comparer le résultat à la macro exécutée dans Gaea. D’ici là, conserver les fragments portables `.graph.json` et l’inspection des archives `.macro`.
-- **Nœuds restants.** Refaire les essais de `CutNoise`, `FileSequence`, `Pond` et `SpectralEmbedder` à chaque évolution du moteur. Traiter `Macro` et le marqueur `MacroName` séparément. Publier les limites observées pour chaque version.
+### Ce que les photos du Point Sublime ont montré
+
+Comparaison avec des photos géolocalisées de Wikimedia Commons, depuis le même belvédère.
+
+- Un plan d’eau à une seule altitude noie la gorge : il faut un niveau qui suit le lit. C’est l’origine de `mode=river`.
+- La forêt couvre plus de la moitié de la tuile. Les masques de Gaea ne la trouvent pas ; le modèle de canopée LiDAR HD de l’IGN la donne arbre par arbre.
+- Sans le relief lointain, l’horizon est vide. Une grille plus grossière autour de la tuile suffit.
+- Les strates sont inclinées et plissées, et l’ocre reste sous les surplombs.
+
+## 2.6 · Données autour du relevé et autres moteurs
+
+1. **Canopée.** Lire un modèle de hauteur de végétation, en tirer un masque de forêt et un fichier de points (position, hauteur). *Critère : couverture au-dessus de 2 m égale à celle du modèle à 2 points près.*
+2. **Alentours.** Accepter une seconde grille plus grande et plus grossière dans `to_blender`, raccordée à la tuile. *Critère : écart médian au raccord sous 5 m.*
+3. **Prises de vue.** Placer une caméra à partir de coordonnées GPS et d’un azimut, pour comparer un rendu à une photo.
+4. **Unreal.** Tester les tailles compatibles avec Landscape, le facteur vertical et la correspondance des couches. Vérifier l’import d’une tuile puis les raccords de deux tuiles dans un projet de test.
+5. **Contrôler Mixer.** Comparer la base et la sortie avec une couche très contrastée, puis avec la couche 15 (`preview compare` donne l’écart de couleur). Sur Swarm 3.0.0.3000 la couleur peut rester identique, y compris sur un exemple livré avec Gaea. Conserver l’avertissement tant que ce test échoue ; évaluer une variante avec `Combine`, sans remplacer le graphe d’origine.
+6. **Rendre la couverture vérifiable.** Pour chaque entrée du catalogue, distinguer modèle disponible, écriture, relecture, build et effet mesuré. Point de départ : 170 modèles pour 176 entrées, 1 369 libellés reliés sur 1 389, 917 plages numériques. Qualifier les 20 libellés restants, y compris les commandes d’interface.
+7. **Défauts du relevé.** Repérer les facettes de triangulation de l’IGN et proposer un lissage limité à ces zones par un masque.
+8. **Macros.** Partir d’une archive native et d’un terrain de référence créés dans Gaea. Vérifier identifiant, version, dépendances et ports avant toute instanciation. D’ici là, conserver les fragments portables `.graph.json` et l’inspection des archives `.macro`.
+9. **Nœuds restants.** Refaire les essais de `CutNoise`, `FileSequence`, `Pond` et `SpectralEmbedder` à chaque évolution du moteur. Traiter `Macro` et le marqueur `MacroName` séparément.
 
 ## 3.0 · Pilotage de Gaea ouvert, sous réserve de faisabilité
 

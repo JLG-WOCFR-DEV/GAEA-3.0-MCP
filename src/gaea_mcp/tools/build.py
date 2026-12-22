@@ -431,6 +431,10 @@ def read_jobs(
                 lines.append(f"crash log: {found.crash_log}")
             lines += _failure(found)
             if found.ok:
+                measured = build_manifest.deformation_line(
+                    build_manifest.wait_manifest(Path(found.buildpath), found.finished)
+                )
+                lines += [measured] if measured else []
                 lines.append(f"next: preview sheet job={found.id}")
         return reply(lines)
     if action == "outputs":
@@ -471,6 +475,8 @@ def read_jobs(
             f"source_relief={el['source_relief_m']} m, erosion={el['has_erosion_or_modifiers']}",
             f"inputs: {len(data['inputs'])}, outputs: {len(data['outputs'])}",
         ]
+        measured = build_manifest.deformation_line(data)
+        lines += [measured] if measured else []
         for out in data["outputs"][:6]:
             src = f"{out['node_id']} {out['node_name']}.{out['port']}" if out["node_id"] else "unmapped"
             dims = f"{out.get('width_px')}x{out.get('height_px')}" if out.get("width_px") else "?"

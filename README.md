@@ -14,12 +14,13 @@ headless with `Gaea.Swarm.exe`, and returns pictures and measurements so Claude 
 - Build with Swarm as background jobs (single builds, variations, parameter sweeps, regions) and show
   what came out: 3D views, masks on the relief, before / after in metres, and statistics.
 - Prepare images and convert build outputs (RAW16 for Unreal, packages for Unity, Blender, Houdini).
+- Turn a build into a Blender scene in true metres, reopened and measured.
 - Keep everything versioned in a sandbox; nothing is overwritten.
 
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.4.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
+**Version 2.5.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
 
 **GAEA 3.0 - MCP** — Gaea 3.0 port, v2.x evolution & maintenance by **Jérôme Le Gousse** ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)).
 Originally created for Gaea 2 by Thilothaman Viswesvaran — thiloth.studio@gmail.com. See [Gaea 3](#gaea-3) below.
@@ -114,6 +115,17 @@ You can delete the whole `"env"` block if you do not need it (also remove the co
 **If uv is not found** (the server does not appear, or "spawn uv ENOENT"): run `where.exe uv` in
 PowerShell and use the full path it prints as `command`, for example
 `"command": "C:\\Users\\<you>\\.local\\bin\\uv.exe"`.
+
+**If several clients share this folder** (Claude Desktop, Claude Code, Codex), or if you update it with git:
+`uv run` may reinstall the server at each start, and Windows refuses while another client has it open
+(`failed to remove file … gaea-mcp.exe`, `os error 32`). Run `uv sync --locked` once in the folder, then start
+Python itself, which installs nothing:
+
+```json
+{ "command": "D:\\Tools\\gaea-mcp\\.venv\\Scripts\\python.exe", "args": ["-m", "gaea_mcp"] }
+```
+
+After an update, quit the clients and run `uv sync --locked` again.
 
 ### 5. Restart Claude Desktop
 
@@ -261,7 +273,7 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `inspect` | `summary`, `explain`, `find_nodes`, `trace_up`, `trace_down`, `diff`, `validate`, `bake_state` | "Explain what `D:\Work\canyon.terrain` does, node by node." |
 | `graph` | `add_node`, `remove_node`, `duplicate_node`, `replace_node`, `connect`, `disconnect`, `insert_between`, `insert_chokepoint`, `set_param`, `bypass`, `unbake`, `rename`, `set_shape`, `bookmark`, `add_portal`, `group`, `rename_group`, `ungroup`, `add_note`, `add_modifier`, `reorder_modifiers`, `set_expression`, `auto_layout`, `list_tabs`, `add_tab`, `rename_tab`, `move_to_tab`, `set_position`, `lock_preview`, `set_underlay`, `ignore_underlay`, `copy_properties`, `save_macro`, `insert_macro`, `undo`, `redo` | "Insert a Thermal node between Mountain and Erosion2 in `alpine`." |
 | `vars` | `list`, `add`, `set`, `bind`, `unbind`, `add_var_node`, `expose_knobs` | "Expose the Erosion2 duration of `alpine` as a variable called `age`." |
-| `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset` | "Apply the Unreal export preset to `alpine`." |
+| `exports` | `list`, `mark_node`, `mark_port`, `add_export_node`, `apply_preset`, `to_blender` | "Make a Blender scene from the last build of `alpine`." |
 | `settings` | `list`, `set_build`, `set_scale`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
 | `build` | `start`, `variations`, `sweep`, `region` | "Build `alpine` at 1024." |
 | `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `manifest`, `estimate` | "How long would `alpine` take at 4096?" |
@@ -290,6 +302,23 @@ For `create from_spec`, include both fields inside `spec`. Omit both to keep the
 Supply the extent after any crop. Saved presets keep a valid scale and inserted graph macros
 inherit their destination's scale.
 
+## From a survey to Blender (2.5)
+
+| Step | Call | Result |
+|---|---|---|
+| 1 | `create from_dem image_path=…tif` | a graph that writes the survey untouched, plus cliff, deposit and flow masks |
+| 2 | `build start`, `jobs status` | the files, and how far the relief moved from the survey, in metres |
+| 3 | `exports to_blender file=<job or terrain> save_to=<project>` | `<name>_blender\<name>.blend`, its `maps` folder and a picture |
+
+- **Scene.** x is east, y is north, z = 0 is height 0 of the map; the base altitude, the EPSG code and the
+  coordinates of the centre are custom properties of the `Terrain` object. The relief is a modifier that reads
+  the height map: change *Vertices* for a lighter or a finer grid. `sun=[azimuth, elevation]` in degrees.
+- **River.** Found from edge to edge and opened where the survey covers it; `river=false` leaves it out. A
+  survey records the surface of the water, so the depth of the bed is invented (0.8 m). To correct the
+  course: `images make_mask mode=river image_path=…Height_Out.png river_from=[x,y] river_to=[x,y]`.
+- **Not in the scene:** trees, sculpted cliffs, and the land around the tile.
+- An existing scene is never overwritten. A folder outside the data folder needs your yes once.
+
 ## Visual feedback (2.4)
 
 All pictures are drawn from the files Swarm wrote, at the width and relief of the terrain. Gaea's window
@@ -311,8 +340,8 @@ Positions are fractions of the picture from its top-left corner, bearings are de
 so: pass `width_m` and `relief_m`.
 
 Erosion moves a surveyed relief a lot: on a 4096 m LiDAR tile, `Erosion2` at its lowest duration still
-moved 5% of the ground by more than 22 m. To keep a survey, export the height before the erosion node and
-use the erosion for its flow and deposit masks.
+moved 5% of the ground by more than 22 m. `create from_dem` therefore writes the height before the erosion,
+which only makes its flow and deposit masks.
 
 ## Reproducible DEM imports, build manifests, Bake & project cache (2.3)
 

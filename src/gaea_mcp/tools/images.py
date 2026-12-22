@@ -128,6 +128,32 @@ def make_mask(
     return _made(made, "mask", extra, detail)
 
 
+def river_mask(
+    image_path: str,
+    name: str | None,
+    depth_m: float,
+    start: list[float] | None,
+    end: list[float] | None,
+    width_m: float | None,
+    relief_m: float | None,
+    detail: bool,
+) -> str:
+    """The bed of the river as a mask, and the height map with that bed opened."""
+    made, opened, found = im.make_river(image_path, name, depth_m, start, end, width_m, relief_m)
+    extra = [
+        f"river: {found.length_m:.0f} m long, falls {found.fall_m:.1f} m, bed "
+        f"{made.metadata['area_m2'] / found.length_m:.0f} m wide on average",
+        f"from {_place(found.course[0], made)} to {_place(found.course[-1], made)} "
+        "(x,y as 0..1 from the top left)",
+        f"height map with the bed opened: {opened}",
+    ]
+    return _made(made, "mask", extra, detail)
+
+
+def _place(point: tuple[int, int], made: im.Prepared) -> str:
+    return f"{point[1] / (made.width - 1):.3f},{point[0] / (made.height - 1):.3f}"
+
+
 def convert_output(
     image_path: str | None, job: str | None, output: str | None, fmt: str, size: int | None, detail: bool
 ) -> str:
@@ -206,8 +232,28 @@ def register(mcp: MCPServer) -> None:
         ] = "pad",
         normalise: Annotated[bool, Field(description="prepare: stretch the values to 0..1")] = False,
         mode: Annotated[
-            Literal["height", "slope"], Field(description="make_mask: what is measured")
+            Literal["height", "slope", "river"],
+            Field(
+                description="make_mask: what is measured; river: the bed followed from edge to edge, "
+                "written with a height map whose bed is opened"
+            ),
         ] = "height",
+        river_from: Annotated[
+            list[float] | None,
+            Field(
+                min_length=2,
+                max_length=2,
+                description="river: where it enters, [x, y] as 0..1; default: found",
+            ),
+        ] = None,
+        river_to: Annotated[
+            list[float] | None,
+            Field(min_length=2, max_length=2, description="river: where it leaves, [x, y] as 0..1"),
+        ] = None,
+        depth_m: Annotated[
+            float,
+            Field(gt=0, le=50, description="river: ground up to this far above the water belongs to it"),
+        ] = 0.6,
         low: Annotated[
             float | None, Field(ge=0, le=90, description="make_mask: from (height 0..1, slope in deg)")
         ] = None,
@@ -231,10 +277,10 @@ def register(mcp: MCPServer) -> None:
             str | None, Field(max_length=260, description="package: terrain name or path")
         ] = None,
         width_m: Annotated[
-            float | None, Field(gt=0, description="make_mask slope: terrain width if the build is unknown")
+            float | None, Field(gt=0, description="make_mask slope, river: terrain width if unknown")
         ] = None,
         relief_m: Annotated[
-            float | None, Field(gt=0, description="make_mask slope: metres between height 0 and 1")
+            float | None, Field(gt=0, description="make_mask slope, river: metres between height 0 and 1")
         ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
     ) -> str:
@@ -251,6 +297,8 @@ def register(mcp: MCPServer) -> None:
                 )
             if action == "make_mask":
                 source = need(image_path, "image_path", action)
+                if mode == "river":
+                    return river_mask(source, name, depth_m, river_from, river_to, width_m, relief_m, detail)
                 return make_mask(source, mode, low, high, feather, invert, name, detail, width_m, relief_m)
             if action == "crop":
                 made = im.crop(need(image_path, "image_path", action), need(box, "box", action), name)

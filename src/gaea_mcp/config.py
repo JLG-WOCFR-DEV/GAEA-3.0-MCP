@@ -98,6 +98,10 @@ class Config:
     swarm_help_timeout_s: float = 4.0
     setup_wait_s: float = 3.0  # how long a tool waits for the node data to be built
     log_level: str = "INFO"
+    deformation_warn_m: float = (
+        0.0  # 95% of a build must stay this close to its survey; 0: 0.2% of the relief
+    )
+    blender_path: str = ""  # blender.exe; empty: the newest one in Program Files
 
     @property
     def swarm_exe(self) -> Path:

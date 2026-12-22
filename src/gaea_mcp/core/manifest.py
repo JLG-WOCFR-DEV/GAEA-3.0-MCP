@@ -11,16 +11,18 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image as PILImage
 
 from .. import __version__
 from ..config import Config, gaea_version, get_config
 from . import builddef as bd
-from . import geo, images, scale
+from . import feedback, geo, images, imaging, scale
 from .contracts import reconstruct_altitude_m
 from .errors import GaeaError
 from .graph import exports as terrain_exports
@@ -50,6 +52,31 @@ EROSION_KINDS = frozenset(
         "Wizard2",
     }
 )
+
+
+FRESH_S = 60.0  # a manifest missing for longer than this will not come
+DEFORMED_SHARE = 0.002  # of the relief: the default limit of the deformation warning
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def deformation_line(data: dict[str, Any] | None) -> str | None:
+    """One line about the distance between a build and the survey it imports; None without a measure."""
+    found = (data or {}).get("fidelity")
+    if not isinstance(found, dict):
+        return None
+    text = (
+        f"95% within {found['p95_m']:g} m of the imported relief "
+        f"(median {found['p50_m']:g}, max {found['max_m']:g} m)"
+    )
+    if not found["deformed"]:
+        return f"fidelity: {text}"
+    return (
+        f"warning: the relief was moved, {text}, limit {found['threshold_m']:g} m; "
+        "to keep a survey: create from_dem style=faithful"
+    )
 
 
 def _image_meta(path: Path) -> dict[str, Any]:
@@ -123,6 +150,55 @@ def _has_erosion_or_modifiers(doc: dict[str, Any]) -> bool:
         if mods:
             return True
     return False
+
+
+def height_output(outputs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The height map among the manifest's outputs: one 16 or 32 bit channel, not marked as a mask."""
+    grey = [
+        out
+        for out in outputs
+        if out.get("channels") == 1
+        and out.get("bit_depth") != 8
+        and out.get("render_intent") in (None, "Heightfield")
+    ]
+    named = [out for out in grey if "height" in out["file"].casefold()]
+    return (named or grey or [None])[0]
+
+
+def measure_fidelity(
+    outputs: list[dict[str, Any]], inputs: list[dict[str, Any]], relief_m: float | None, cfg: Config
+) -> dict[str, Any] | None:
+    """How far the height output lies from the imported height map, in metres, or None without a pair.
+
+    Both are read as 0..1 of the same relief: an import followed by Autolevel, or a prepared DEM."""
+    out = height_output(outputs)
+    source = [Path(i["file_path"]) for i in inputs if i["exists"]]
+    if out is None or relief_m is None or len(source) != 1:
+        return None
+    if source[0].suffix.lower() not in imaging.IMAGE_SUFFIXES:
+        return None
+    built, survey = (imaging.load_image(p).data for p in (Path(out["path"]), source[0]))
+    if built.ndim != 2:
+        built = built.mean(axis=2)
+    if survey.ndim != 2:
+        survey = survey.mean(axis=2)
+    size = (min(built.shape[1], survey.shape[1]), min(built.shape[0], survey.shape[0]))
+    low, high = float(survey.min()), float(survey.max())
+    if high <= low:
+        return None
+    delta = np.abs(feedback.fit(built, size) - feedback.fit((survey - low) / (high - low), size)) * relief_m
+    p95 = float(np.percentile(delta, 95))
+    limit = cfg.deformation_warn_m or max(1.0, DEFORMED_SHARE * relief_m)
+    return {
+        "reference": str(source[0]),
+        "output": out["file"],
+        "compared_px": list(size),
+        "p50_m": round(float(np.percentile(delta, 50)), 3),
+        "p95_m": round(p95, 3),
+        "max_m": round(float(delta.max()), 3),
+        "threshold_m": round(limit, 3),
+        "deformed": p95 > limit,
+    }
 
 
 def _declared_exports(doc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -355,6 +431,14 @@ def build_manifest(
             unknown.append(f"outputs[{idx}].port")
         outputs.append(entry)
 
+    try:
+        fidelity = (
+            None if job.region else measure_fidelity(outputs, inputs, _number(scale_info["relief_m"]), cfg)
+        )
+    except (GaeaError, OSError, ValueError) as exc:
+        log.warning("fidelity not measured for %s: %s", job.id, exc)
+        fidelity = None
+
     return {
         "schema_version": 1,
         "made_by": f"GAEA 3.0 - MCP {__version__}",
@@ -374,6 +458,7 @@ def build_manifest(
         "terrain": terrain_info,
         "scale": scale_info,
         "elevation": elevation_info,
+        "fidelity": fidelity,
         "inputs": inputs,
         "outputs": outputs,
         "unknown_fields": sorted(set(unknown)),
@@ -392,7 +477,9 @@ def write_manifest(
     try:
         data = build_manifest(job, cfg, progress)
         target = folder / MANIFEST_FILE
-        target.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        part = target.with_suffix(".part")  # a reader never sees half a manifest
+        part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        part.replace(target)
         return target
     except Exception as exc:  # noqa: BLE001 - manifest must never crash a finished build
         log.warning("build manifest not written for %s: %s", job.id, exc)
@@ -408,6 +495,16 @@ def read_manifest(buildpath: Path) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+
+
+def wait_manifest(buildpath: Path, finished: float | None, timeout_s: float = 8.0) -> dict[str, Any] | None:
+    """The manifest of a build; right after its end, waits for the measures that are still being written."""
+    end = time.time() + timeout_s
+    while True:
+        data = read_manifest(buildpath)
+        if data is not None or not finished or time.time() - finished > FRESH_S or time.time() > end:
+            return data
+        time.sleep(0.1)
 
 
 def reconstruct_altitude(norm_value: float, manifest: dict[str, Any]) -> float:
