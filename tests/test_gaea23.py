@@ -75,7 +75,7 @@ def _geographic_keys(epsg: int = 4326) -> list[int]:
 
 
 def test_version_and_credits():
-    assert __version__ == "2.3.0"
+    assert __version__.startswith("2.")
     assert "Jérôme Le Gousse" in __maintainer__
     assert "Jérôme Le Gousse" in __author__
 

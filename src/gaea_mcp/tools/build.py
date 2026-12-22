@@ -431,7 +431,7 @@ def read_jobs(
                 lines.append(f"crash log: {found.crash_log}")
             lines += _failure(found)
             if found.ok:
-                lines.append(f"next: preview image job={found.id}")
+                lines.append(f"next: preview sheet job={found.id}")
         return reply(lines)
     if action == "outputs":
         files = [Path(p) for p in found.outputs]

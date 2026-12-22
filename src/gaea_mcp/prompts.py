@@ -29,7 +29,8 @@ def terrain_from_text(description: str) -> str:
         "3. create from_preset preset=<preset> knobs={…} (omit seed for a new terrain; the result names "
         "the seed, and the same seed gives the same terrain).\n"
         "4. build start file=<name> resolution=512, then jobs status until done.\n"
-        "5. preview image job=<id> and look at it; preview stats warns when the terrain is flat.\n"
+        "5. preview sheet job=<id> and look at it (3D, relief, colour, masks); its text gives numbers and "
+        "warnings. After a change, build again and use preview compare job=<before> others=[<after>].\n"
         "6. Say what you made (preset, knobs, seed) and offer one change. Use graph actions for anything "
         "a knob does not cover (e.g. graph insert_between type=Thermal2)."
     )
@@ -45,9 +46,10 @@ def terrain_from_image(image_path: str, kind: str = "heightmap") -> str:
         "   - photo: no terrain is written. The result is a checklist: look at the picture yourself, "
         "pick a preset and knobs, then create from_preset.\n"
         "2. build start file=<name> resolution=512, then jobs status until done.\n"
-        "3. preview image job=<id>. Dark must be low and bright high: if the terrain looks inside out, "
+        "3. preview sheet job=<id>. Dark must be low and bright high: if the terrain looks inside out, "
         "run create from_reference again with invert=true.\n"
-        "4. Say what you made and offer one change (style, blur, erosion)."
+        "4. preview compare job=<id> others=[\"input\"] shows how far erosion moved the source relief.\n"
+        "5. Say what you made and offer one change (style, blur, erosion)."
     )
 
 

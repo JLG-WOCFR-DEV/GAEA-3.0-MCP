@@ -114,8 +114,12 @@ def make_mask(
     invert: bool,
     name: str | None,
     detail: bool,
+    width_m: float | None = None,
+    relief_m: float | None = None,
 ) -> str:
-    made, cover = im.make_mask(image_path, mode, low, high, feather, invert, name)
+    made, cover = im.make_mask(
+        image_path, mode, low, high, feather, invert, name, width_m=width_m, relief_m=relief_m
+    )
     unit = "deg" if mode == "slope" else "of the height"
     span = f"{0 if low is None else low:g}..{'top' if high is None else f'{high:g}'} {unit}"
     extra = [f"{made.width}x{made.height} {mode} mask {span}, covers {cover}%"]
@@ -226,6 +230,12 @@ def register(mcp: MCPServer) -> None:
         file: Annotated[
             str | None, Field(max_length=260, description="package: terrain name or path")
         ] = None,
+        width_m: Annotated[
+            float | None, Field(gt=0, description="make_mask slope: terrain width if the build is unknown")
+        ] = None,
+        relief_m: Annotated[
+            float | None, Field(gt=0, description="make_mask slope: metres between height 0 and 1")
+        ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
     ) -> str:
         """Prepare a picture as height map, make a mask, crop, convert a build output, or zip a package."""
@@ -241,7 +251,7 @@ def register(mcp: MCPServer) -> None:
                 )
             if action == "make_mask":
                 source = need(image_path, "image_path", action)
-                return make_mask(source, mode, low, high, feather, invert, name, detail)
+                return make_mask(source, mode, low, high, feather, invert, name, detail, width_m, relief_m)
             if action == "crop":
                 made = im.crop(need(image_path, "image_path", action), need(box, "box", action), name)
                 return _made(made, "cropped", [f"{made.width}x{made.height} from {made.source}"], detail)

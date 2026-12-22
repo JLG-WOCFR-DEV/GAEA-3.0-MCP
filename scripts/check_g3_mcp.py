@@ -48,6 +48,7 @@ async def run(session: ClientSession) -> None:
         assert desc["saved_type"] == native
     presets = [p["name"] for p in await call("catalog", "list_presets", detail=True) if p["builtin"]]
     assert len(presets) == 10
+    built: dict[str, str] = {}
     for name in ["flow_math", "bake_normals", *presets]:
         if name in presets:
             await call("create", "from_preset", preset=name, seed=321, name=name, detail=True)
@@ -144,8 +145,22 @@ async def run(session: ClientSession) -> None:
                     assert a.mode == b.mode and a.size == b.size
                     assert a.tobytes() == b.tobytes()
                 await call("preview", "stats", job=job)
+                assert "outputs of" in await call("preview", "stats", job=job, output="all")
+                assert "3D" in await call("preview", "render3d", job=job, elevation=20, sun=[90, 30])
+                assert "identical" in await call(
+                    "preview", "compare", file=str(original), others=[str(expanded)]
+                )
                 await call("images", "make_mask", image_path=str(height), mode="slope", low=20, high=60)
+        if name != "bake_normals":
+            assert "scale:" in (looked := await call("preview", "sheet", job=job)), looked
+            assert "Gaea's default" not in looked  # the scale came from the build
+            built[name] = job
         print(name, "PASS", len(files), "files", status["seconds"], "s", flush=True)
+    alpine, volcano, hills = (built[n] for n in ("alpine_peaks", "volcano", "rolling_hills"))
+    text = await call("preview", "compare", job=alpine, others=[volcano, hills], output="Height")
+    assert text.startswith("3 builds"), text
+    text = await call("preview", "compare", job=alpine, others=[volcano], output="Height")
+    assert "B - A" in text and "volume" not in text and "different scales" in text, text
     assert used == tools, tools - used
     print(len(used), "MCP tools exercised")
 

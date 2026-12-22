@@ -3,7 +3,7 @@
 An MCP server that lets Claude and Codex create, edit and build **QuadSpinner Gaea 3** (and Gaea 2) terrains for you.
 
 Claude plans a terrain as a small graph, the server writes a `.terrain` file Gaea accepts, builds it
-headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at the result and iterate.
+headless with `Gaea.Swarm.exe`, and returns pictures and measurements so Claude can check the result and iterate.
 
 **What it can do**
 
@@ -12,14 +12,14 @@ headless with `Gaea.Swarm.exe`, and returns small previews so Claude can look at
 - Read, explain, edit and validate `.terrain` files: nodes, wires, parameters, modifiers, groups,
   notes, portals, variables, bindings, export marks, build settings, regions.
 - Build with Swarm as background jobs (single builds, variations, parameter sweeps, regions) and show
-  512 px previews and height statistics.
+  what came out: 3D views, masks on the relief, before / after in metres, and statistics.
 - Prepare images and convert build outputs (RAW16 for Unreal, packages for Unity, Blender, Houdini).
 - Keep everything versioned in a sandbox; nothing is overwritten.
 
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.3.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
+**Version 2.4.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
 
 **GAEA 3.0 - MCP** — Gaea 3.0 port, v2.x evolution & maintenance by **Jérôme Le Gousse** ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)).
 Originally created for Gaea 2 by Thilothaman Viswesvaran — thiloth.studio@gmail.com. See [Gaea 3](#gaea-3) below.
@@ -181,7 +181,7 @@ The repository folder and the Gaea folder are never written to.
 2. **Your own files, anywhere**: give any full path (any drive, any folder) to read or edit a
    `.terrain`. An edit saves the new version **next to your file** (`canyon.terrain` →
    `canyon_v001.terrain`); your file itself is never changed.
-3. **Build and look**: `build start` → `jobs status` → `preview image`. Build outputs always go to the
+3. **Build and look**: `build start` → `jobs status` → `preview sheet`. Build outputs always go to the
    sandbox.
 4. **Keep what you like**: `files promote path=alpine project=alps` copies the terrain and the outputs
    of its newest build into `projects\alps` as the next version. `project` can also be any full folder
@@ -265,7 +265,7 @@ Each tool takes an `action`. You do not call them yourself; the prompts show wha
 | `settings` | `list`, `set_build`, `set_scale`, `save_profile`, `apply_profile`, `add_region`, `rename_region`, `color_region`, `delete_region` | "Set `alpine` to 4096 and add a region at the top-left quarter." |
 | `build` | `start`, `variations`, `sweep`, `region` | "Build `alpine` at 1024." |
 | `jobs` | `status`, `cancel`, `queue`, `outputs`, `report`, `manifest`, `estimate` | "How long would `alpine` take at 4096?" |
-| `preview` | `image`, `stats` | "Show me the colour map of the last build." |
+| `preview` | `image`, `stats`, `render3d`, `overlay`, `sheet`, `compare` | "Compare the last build with the DEM it was made from." |
 | `images` | `prepare`, `inspect_dem`, `make_mask`, `crop`, `convert_output`, `package` | "Convert the height map of the last build to RAW16 for Unreal." |
 | `files` | `list`, `versions`, `restore`, `rename`, `archive`, `unarchive`, `open_in_gaea`, `open_folder`, `save_as_preset`, `list_macros`, `inspect_macro`, `install_macro`, `sandbox_list`, `pin`, `unpin`, `promote`, `sandbox_clean`, `sandbox_size`, `cache_clean`, `allow_folder` | "Promote `alpine` with its height map into `D:\Terrains\alps`." |
 
@@ -289,6 +289,30 @@ Use the same pair on `create from_heightmap`, `from_dem` or a non-photo `from_re
 For `create from_spec`, include both fields inside `spec`. Omit both to keep the default scale.
 Supply the extent after any crop. Saved presets keep a valid scale and inserted graph macros
 inherit their destination's scale.
+
+## Visual feedback (2.4)
+
+All pictures are drawn from the files Swarm wrote, at the width and relief of the terrain. Gaea's window
+is not used, and every picture comes with its numbers.
+
+| Call | What it shows |
+|---|---|
+| `preview sheet job=…` | 3D view, hillshade, colour (or slopes) and masks in one picture |
+| `preview render3d job=… azimuth=200 elevation=30 zoom=2 target=[0.4,0.6]` | the terrain in perspective; `drape`: `auto`, `none`, `masks` or an output |
+| `preview render3d job=… eye=[0.58,0.31] target=[0.31,0.93] eye_height_m=60` | the view from inside the terrain |
+| `preview overlay job=… masks=["Cliffs","Water"]` | masks on the relief, coverage, overlaps; faint masks are brightened in the picture only |
+| `preview compare job=<before> others=["<after>"]` | both, their difference in metres, moved volume |
+| `preview compare job=… others=["input"]` | how far the build moved from the DEM it imports |
+| `preview compare job=… others=["…","…"]` | 3 to 8 builds side by side, for a sweep or variations |
+| `preview stats job=… output=all` | one line per output, with warnings |
+
+Positions are fractions of the picture from its top-left corner, bearings are degrees from its top edge.
+`stats` and `compare` take `detail=true` for JSON. If the scale of a picture is unknown, the result says
+so: pass `width_m` and `relief_m`.
+
+Erosion moves a surveyed relief a lot: on a 4096 m LiDAR tile, `Erosion2` at its lowest duration still
+moved 5% of the ground by more than 22 m. To keep a survey, export the height before the erosion node and
+use the erosion for its flow and deposit masks.
 
 ## Reproducible DEM imports, build manifests, Bake & project cache (2.3)
 

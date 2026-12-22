@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import math
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .errors import GaeaError
-from .serializer import f32
-from .skeleton import asset
+from .serializer import f32, read_terrain
+from .skeleton import asset, nodes
+
+DEFAULT_WIDTH_M, DEFAULT_RELIEF_M = 5000.0, 2500.0  # Terrain.Width / Terrain.Height of a new file
+MANIFEST_FILE = "build_manifest.json"
 
 
 def _positive(value: Any) -> bool:
@@ -53,3 +59,109 @@ def check(doc: dict[str, Any]) -> str | None:
     ):
         return f"Terrain.Ratio {ratio!r} differs from Height / Width ({expected})"
     return None
+
+
+@dataclass(frozen=True)
+class TerrainScale:
+    """What a normalised height picture measures: its width, the metres between 0 and 1, the level of 0."""
+
+    width_m: float = DEFAULT_WIDTH_M
+    relief_m: float = DEFAULT_RELIEF_M
+    base_m: float | None = None  # altitude of height 0, when the build knows it
+    source: str = "default"  # manifest | terrain | input | given | default
+    region: str | None = None
+
+    @property
+    def known(self) -> bool:
+        return self.source != "default"
+
+    def text(self) -> str:
+        base = f", 0 = {self.base_m:g} m" if self.base_m is not None else ""
+        where = f", region {self.region}" if self.region else ""
+        note = (
+            "" if self.known else " (Gaea's default: the real scale was not found, pass width_m + relief_m)"
+        )
+        return f"{self.width_m:g} m wide, {self.relief_m:g} m of relief{base}{where}{note}"
+
+
+DEFAULT = TerrainScale()
+
+
+def _json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _metres(value: Any) -> float | None:
+    return float(value) if _positive(value) else None
+
+
+def _part(data: dict[str, Any], key: str) -> dict[str, Any]:
+    found = data.get(key)
+    return found if isinstance(found, dict) else {}
+
+
+def terrain_of_build(folder: Path) -> dict[str, Any] | None:
+    """The terrain a build folder was made from: Swarm's own copy, a swept copy, or the job's file."""
+    recorded = _json(folder / ".job.json").get("terrain")
+    names = [folder / ".build.terrain", *sorted(folder.glob("*.terrain"))]
+    if isinstance(recorded, str) and recorded:
+        names.append(Path(recorded))
+    for path in names:
+        if path.is_file():
+            try:
+                return read_terrain(path)
+            except GaeaError:
+                continue
+    return None
+
+
+def input_of_build(folder: Path) -> Path | None:
+    """The picture the terrain of a build folder imports (its first File / Import node with a file)."""
+    doc = terrain_of_build(folder)
+    for node in nodes(doc).values() if doc is not None else ():
+        name = node.get("FileName") or node.get("Filename")
+        if isinstance(name, str) and name and Path(name).is_file():
+            return Path(name)
+    return None
+
+
+def for_output(path: Path, width_m: float | None = None, relief_m: float | None = None) -> TerrainScale:
+    """The scale of a picture: given by hand, else of its build (manifest, then terrain), else of its
+    ``.meta.json`` (a prepared DEM), else Gaea's default. A region covers its share of the width."""
+    if width_m is not None or relief_m is not None:
+        both = dimensions(width_m, relief_m)
+        return TerrainScale(both["Width"], both["Height"], None, "given")
+    folder = path.parent.parent if path.parent.name == "converted" else path.parent
+    data = _json(folder / MANIFEST_FILE)
+    stored, elevation = _part(data, "scale"), _part(data, "elevation")
+    width, relief, source = _metres(stored.get("width_m")), _metres(stored.get("relief_m")), "manifest"
+    region = _part(data, "job").get("region") or _json(folder / ".job.json").get("region")
+    doc = terrain_of_build(folder) if region or not (width and relief) else None
+    if not (width and relief) and doc is not None:
+        found = read(doc)
+        width, relief, source = _metres(found["width_m"]), _metres(found["relief_m"]), "terrain"
+    if width and relief:
+        # The level of 0 only holds while the terrain keeps the relief of its source.
+        base, span = _number(elevation.get("base_altitude_m")), _metres(elevation.get("source_relief_m"))
+        if span is None or not math.isclose(span, relief, rel_tol=1e-3):
+            base = None
+        if region and doc is not None:
+            rows = asset(doc)["Terrain"].get("Regions", {}).get("$values", [])
+            share = next(
+                (_metres(r.get("ProportionateWidth")) for r in rows if r.get("Name") == region), None
+            )
+            width *= share or 1.0
+        return TerrainScale(width, relief, base, source, str(region) if region else None)
+    meta = _json(path.with_suffix(".meta.json"))
+    width, relief = _metres(meta.get("auto_width_m")), _metres(meta.get("relief_m"))
+    if width and relief:
+        return TerrainScale(width, relief, _number(meta.get("base_altitude_m")), "input")
+    return DEFAULT

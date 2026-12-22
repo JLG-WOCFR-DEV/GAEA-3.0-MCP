@@ -7,7 +7,9 @@ it: scan lines, FLOAT/HALF/UINT channels, no compression or ZIP (a 512 px Gaea E
 plus header: channel ``Y``, compression 0). Other EXR kinds are refused with a hint to export PNG16.
 
 A height map is shown as a hillshade (sun from 315°, 45° high) blended with the height; a mask as
-plain grey; a colour map as it is. Previews are 512 px JPEG at quality 80 unless asked otherwise.
+plain grey; a colour map as it is. Slopes and shading use the terrain's own width and relief
+(``scale.for_output``), so a preview shows the proportions the build has.
+Previews are 512 px JPEG at quality 80 unless asked otherwise.
 """
 
 from __future__ import annotations
@@ -24,14 +26,18 @@ import numpy as np
 from PIL import Image as PILImage
 
 from .errors import GaeaError
+from .scale import DEFAULT, TerrainScale
 
 IMAGE_SUFFIXES = (".png", ".tif", ".tiff", ".exr", ".jpg", ".jpeg")
 EXR_MAGIC = 20000630
 EXR_TYPES = {0: np.dtype("<u4"), 1: np.dtype("<f2"), 2: np.dtype("<f4")}
 SUN_AZIMUTH, SUN_ALTITUDE = 315.0, 45.0
-TERRAIN_WIDTH_M, TERRAIN_HEIGHT_M = 5000.0, 2500.0  # Terrain.Width / Terrain.Height of a new file
 FLAT_SLOPE_DEG = 0.5
 LOW_RANGE = 0.05
+PERCENTILES = (1, 5, 25, 50, 75, 95, 99)
+COVER_LEVELS = (0.1, 0.5, 0.9)  # mask coverage: the share of pixels at or above these values
+CONSTANT_RANGE = 1.5 / 65535.0  # one 16-bit step: anything narrower is a constant picture
+FAINT_P99 = 0.25  # a mask whose brightest 1% starts below this reads as black
 
 
 @dataclass
@@ -148,7 +154,9 @@ def load_image(path: str | Path) -> Loaded:
         and np.array_equal(data[:, :, 1], data[:, :, 2])
     ):
         data = data[:, :, 0]  # a grey image stored as RGB
-    data = np.nan_to_num(np.ascontiguousarray(data, dtype=np.float32), nan=0.0, posinf=1.0, neginf=0.0)
+    data = np.ascontiguousarray(data, dtype=np.float32)
+    if source.startswith("float"):  # whole numbers cannot hold NaN or infinity
+        data = np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=0.0)
     return Loaded(data, source, 1 if data.ndim == 2 else 3)
 
 
@@ -191,39 +199,130 @@ def _scale(raw: np.ndarray) -> np.ndarray:
     return raw.astype(np.float32)
 
 
-def stats(height: np.ndarray) -> dict[str, float]:
-    """min, max, mean, flat % (slope under 0.5°) and clipped % (at 0 or below, at 1 or above)."""
+def slope_deg(height: np.ndarray, scale: TerrainScale = DEFAULT) -> np.ndarray:
+    """The slope of every pixel in degrees, from the terrain's width and relief in metres."""
+    cell = scale.width_m / height.shape[1]
+    dy, dx = np.gradient(height.astype(np.float32) * np.float32(scale.relief_m), cell)
+    return np.degrees(np.arctan(np.hypot(dx, dy)))
+
+
+def _pct(part: np.ndarray, digits: int = 1) -> float:
+    return round(100.0 * float(np.count_nonzero(part)) / part.size, digits)
+
+
+def _spread(data: np.ndarray, digits: int) -> dict[str, float]:
+    return {
+        f"p{q}": round(float(v), digits)
+        for q, v in zip(PERCENTILES, np.percentile(data, PERCENTILES), strict=True)
+    }
+
+
+def stats(height: np.ndarray, scale: TerrainScale = DEFAULT) -> dict[str, Any]:
+    """Numbers of a height map: range, percentiles, pixels stuck at 0 and at 1, slopes at the real scale."""
     if height.ndim == 3:
         height = height.mean(axis=2)
     low, high = float(height.min()), float(height.max())
-    cell = TERRAIN_WIDTH_M / height.shape[1]
-    dy, dx = np.gradient(height.astype(np.float64) * TERRAIN_HEIGHT_M, cell)
-    slope = np.degrees(np.arctan(np.hypot(dx, dy)))
-    clipped = np.count_nonzero((height <= 0.0) | (height >= 1.0)) / height.size
+    slope = slope_deg(height, scale)
+    at_zero, at_one = height <= 0.0, height >= 1.0
     return {
         "min": round(low, 4),
         "max": round(high, 4),
         "mean": round(float(height.mean()), 4),
         "range": round(high - low, 4),
-        "flat_pct": round(100.0 * float(np.count_nonzero(slope < FLAT_SLOPE_DEG)) / height.size, 1),
-        "clipped_pct": round(100.0 * clipped, 1),
+        **_spread(height, 4),
+        "at_zero_pct": _pct(at_zero, 2),
+        "at_one_pct": _pct(at_one, 2),
+        "clipped_pct": _pct(at_zero | at_one),
+        "constant": high - low < CONSTANT_RANGE,
+        "relief_used_m": round((high - low) * scale.relief_m, 2),
+        "flat_pct": _pct(slope < FLAT_SLOPE_DEG),
         "mean_slope_deg": round(float(slope.mean()), 1),
+        "p95_slope_deg": round(float(np.percentile(slope, 95)), 1),
+        "max_slope_deg": round(float(slope.max()), 1),
     }
 
 
-def stats_warnings(found: dict[str, float]) -> list[str]:
+def stats_warnings(found: dict[str, Any]) -> list[str]:
     out = []
-    if found["range"] < LOW_RANGE:
+    if found["constant"]:
+        out.append(f"every pixel is {found['min']}: the output is constant (is its node connected?)")
+    elif found["range"] < LOW_RANGE:
         out.append(f"height range is only {found['range']}: the terrain is nearly flat (add Autolevel)")
-    if found["clipped_pct"] > 5.0:
-        out.append(f"{found['clipped_pct']}% of the pixels are clipped at 0 or 1")
+    if not found["constant"]:
+        if found["at_zero_pct"] > 5.0:
+            out.append(f"{found['at_zero_pct']}% of the pixels are clipped at 0")
+        if found["at_one_pct"] > 1.0:
+            out.append(f"{found['at_one_pct']}% of the pixels are clipped at 1 (cut-off summits)")
     return out
 
 
-def hillshade(height: np.ndarray, azimuth: float = SUN_AZIMUTH, altitude: float = SUN_ALTITUDE) -> np.ndarray:
-    """Shaded relief 0..1 of a height map, with the terrain's real proportions (5000 m wide, 2500 m high)."""
-    cell = TERRAIN_WIDTH_M / height.shape[1]
-    dy, dx = np.gradient(height.astype(np.float64) * TERRAIN_HEIGHT_M, cell)
+def mask_stats(mask: np.ndarray) -> dict[str, Any]:
+    """Numbers of a mask: coverage at three levels, percentiles, pixels at 0 and at 1."""
+    if mask.ndim == 3:
+        mask = mask.mean(axis=2)
+    low, high = float(mask.min()), float(mask.max())
+    return {
+        "min": round(low, 4),
+        "max": round(high, 4),
+        "mean": round(float(mask.mean()), 4),
+        **_spread(mask, 4),
+        **{f"cover_{round(level * 100)}_pct": _pct(mask >= level, 2) for level in COVER_LEVELS},
+        "at_zero_pct": _pct(mask <= 0.0, 2),
+        "at_one_pct": _pct(mask >= 1.0, 2),
+        "constant": high - low < CONSTANT_RANGE,
+    }
+
+
+def mask_warnings(found: dict[str, Any]) -> list[str]:
+    if found["constant"]:
+        return [f"every pixel is {found['min']}: the mask is constant and selects nothing"]
+    if found["cover_10_pct"] == 0.0:
+        return [f"the mask never reaches 0.1 (max {found['max']}): as good as empty"]
+    if found["p99"] < FAINT_P99 and found["cover_50_pct"] < 0.5:
+        return [
+            f"faint mask: 99% of it is below {found['p99']} and {found['cover_50_pct']}% reaches 0.5 "
+            "(raise it with a Gamma or Curve node: a few bright pixels keep Autolevel from helping)"
+        ]
+    if found["cover_50_pct"] > 99.0:
+        return ["the mask covers almost everything"]
+    return []
+
+
+def color_stats(color: np.ndarray) -> dict[str, Any]:
+    """Numbers of a colour map: mean colour (0-255), brightness and how much the colour varies."""
+    data = color if color.ndim == 3 else np.repeat(color[:, :, None], 3, axis=2)
+    light = data.mean(axis=2)
+    return {
+        "mean_rgb": [round(float(v) * 255.0) for v in data.mean(axis=(0, 1))],
+        "mean": round(float(light.mean()), 4),
+        **_spread(light, 4),
+        "variation": round(float(data.std(axis=(0, 1)).max()), 4),
+        "constant": float(np.ptp(data, axis=(0, 1)).max()) < 1.5 / 255.0,
+        "black_pct": _pct(data.max(axis=2) <= 0.0, 2),
+        "white_pct": _pct(data.min(axis=2) >= 1.0, 2),
+    }
+
+
+def color_warnings(found: dict[str, Any]) -> list[str]:
+    if found["constant"]:
+        return [f"one single colour, rgb {found['mean_rgb']}: the layers or masks have no effect"]
+    out = []
+    if found["mean"] < 0.1:
+        out.append(f"very dark colour map (mean brightness {found['mean']})")
+    if found["white_pct"] > 5.0:
+        out.append(f"{found['white_pct']}% of the pixels are pure white")
+    return out
+
+
+def hillshade(
+    height: np.ndarray,
+    azimuth: float = SUN_AZIMUTH,
+    altitude: float = SUN_ALTITUDE,
+    scale: TerrainScale = DEFAULT,
+) -> np.ndarray:
+    """Shaded relief 0..1 of a height map with the terrain's real proportions."""
+    cell = scale.width_m / height.shape[1]
+    dy, dx = np.gradient(height.astype(np.float32) * np.float32(scale.relief_m), cell)
     slope = np.arctan(np.hypot(dx, dy))
     aspect = np.arctan2(dy, -dx)
     sun = math.radians(360.0 - azimuth + 90.0)
@@ -237,7 +336,7 @@ def _normalise(data: np.ndarray) -> np.ndarray:
     return (data - low) / (high - low) if high > low else np.zeros_like(data)
 
 
-def render(loaded: Loaded, mode: str = "auto") -> np.ndarray:
+def render(loaded: Loaded, mode: str = "auto", scale: TerrainScale = DEFAULT) -> np.ndarray:
     """An 8-bit picture (H×W or H×W×3) of a loaded output. ``mode``: auto | hillshade | gray | color."""
     data = loaded.data
     if mode == "auto":
@@ -248,7 +347,7 @@ def render(loaded: Loaded, mode: str = "auto") -> np.ndarray:
         if data.ndim == 3:
             data = data.mean(axis=2)
         if mode == "hillshade":
-            picture = 0.75 * hillshade(data) + 0.25 * _normalise(data)
+            picture = 0.75 * hillshade(data, scale=scale) + 0.25 * _normalise(data)
         else:
             picture = _normalise(data)
     return (np.clip(picture, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
@@ -273,10 +372,16 @@ def encode(
     return buffer.getvalue(), image.width, image.height
 
 
-def preview(path: str | Path, size: int = 512, png: bool = False, mode: str = "auto") -> dict[str, Any]:
+def preview(
+    path: str | Path,
+    size: int = 512,
+    png: bool = False,
+    mode: str = "auto",
+    scale: TerrainScale = DEFAULT,
+) -> dict[str, Any]:
     """Load an output and make its preview; returns bytes, format, sizes and (for height maps) stats."""
     loaded = load_image(path)
-    data, width, height = encode(render(loaded, mode), size, png)
+    data, width, height = encode(render(loaded, mode, scale), size, png)
     return {
         "data": data,
         "format": "png" if png else "jpeg",
@@ -285,5 +390,5 @@ def preview(path: str | Path, size: int = 512, png: bool = False, mode: str = "a
         "source_size": (loaded.data.shape[1], loaded.data.shape[0]),
         "source": loaded.source,
         "kind": "color" if loaded.is_color else "height",
-        "stats": None if loaded.is_color else stats(loaded.data),
+        "stats": None if loaded.is_color else stats(loaded.data, scale),
     }

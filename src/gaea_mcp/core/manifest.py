@@ -30,7 +30,7 @@ from .skeleton import asset, nodes
 
 log = logging.getLogger("gaea_mcp.manifest")
 
-MANIFEST_FILE = "build_manifest.json"
+MANIFEST_FILE = scale.MANIFEST_FILE
 INPUT_NODE_KINDS = frozenset({"File", "Import"})
 EROSION_KINDS = frozenset(
     {

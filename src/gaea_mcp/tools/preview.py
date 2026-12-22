@@ -1,35 +1,50 @@
-"""Tool ``preview``: a small picture or the height statistics of a build output.
+"""Tool ``preview``: look at build outputs, and measure them.
 
-Author: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
+Authors: Thilothaman Viswesvaran <thiloth.studio@gmail.com>, Jérôme Le Gousse (2.4: scale, 3D, overlay,
+sheet, compare)
 
-``image`` returns one line of text and the picture (512 px JPEG, quality 80, unless asked otherwise);
-the file is also kept in ``SANDBOX_DIR\\<today>\\previews\\``. A height map is shown as a hillshade, a
-mask as grey, a colour map as it is. ``stats`` returns numbers only.
+``image`` shows one output (a height map as hillshade, a mask as grey, a colour map as it is);
+``render3d`` the terrain in perspective; ``overlay`` its masks on the relief; ``sheet`` four views in one
+picture; ``compare`` the same output of two builds with their difference, or of 3 to 8 builds side by
+side (``others=["input"]`` is the height map the terrain imports). All of them add the numbers behind
+the picture. ``stats`` returns numbers only. Pictures are also kept in
+``SANDBOX_DIR\\<today>\\previews\\``.
+
+Everything is drawn from the files Swarm wrote, at the width and relief of the terrain they came from.
+Gaea's window is not used.
 """
 
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import numpy as np
 from mcp.server.mcpserver import Image, MCPServer
 from pydantic import Field
 
-from ..config import get_config
-from ..core import imaging
+from ..config import Config, get_config
+from ..core import feedback as fb
+from ..core import imaging, render3d
+from ..core import scale as sc
 from ..core.errors import GaeaError
 from ..core.sandbox import previews_dir
 from ..core.serializer import read_terrain
 from ..core.swarm import ACTIVE, get_manager
 from ..core.views import output_kinds
 from ..strict import make_strict
-from .common import failed, reply, require_gaea, size_lines, to_json
+from .common import failed, need, reply, require_gaea, size_lines, to_json
 
 log = logging.getLogger("gaea_mcp.tools.preview")
 
-PreviewAction = Literal["image", "stats"]
+PreviewAction = Literal["image", "stats", "render3d", "overlay", "sheet", "compare"]
 PreviewMode = Literal["auto", "hillshade", "gray", "color"]
+SIZES = {"render3d": 768, "overlay": 768, "sheet": 1024, "compare": 1200}  # image: the config's size
+MAX_OTHERS = 7
+INPUT = "input"  # compare: the height map the terrain imports
 
 
 def _kinds(terrain: Path) -> dict[str, str]:
@@ -40,13 +55,82 @@ def _kinds(terrain: Path) -> dict[str, str]:
         return {}
 
 
-def pick_output(job: str | None, file: str | None, output: str | None) -> tuple[Path, str | None, str]:
-    """The image to show: (path, kind from the terrain's export marks, a short name for the preview)."""
+@dataclass
+class Build:
+    """The pictures of one build, or one picture given by path (``chosen``) with its neighbours."""
+
+    images: list[Path]
+    kinds: dict[str, str]
+    name: str  # used in preview file names
+    label: str
+    chosen: Path | None = None
+    cache: dict[Path, imaging.Loaded] = field(default_factory=dict, repr=False)
+
+    def kind(self, path: Path) -> str:
+        known = self.kinds.get(path.stem.lower())
+        if known == "mask" or (known is None and "mask" in path.stem.lower()):
+            return "mask"
+        return "color" if imaging.is_color_file(path) else "height"
+
+    def load(self, path: Path) -> imaging.Loaded:
+        if path not in self.cache:
+            self.cache[path] = imaging.load_image(path)
+        return self.cache[path]
+
+    def preload(self, paths: list[Path]) -> None:
+        """Read several pictures at once (a 4096 px PNG takes a while to unpack)."""
+        missing = [p for p in dict.fromkeys(paths) if p not in self.cache]
+        if len(missing) > 1:
+            with ThreadPoolExecutor(fb.WORKERS) as pool:
+                self.cache.update(zip(missing, pool.map(imaging.load_image, missing), strict=True))
+
+    def find(self, output: str) -> Path:
+        key = output.lower()
+        match = [p for p in self.images if key in (p.name.lower(), p.stem.lower())]
+        # "Height" means Height_Out before Height_Deposits.
+        match = match or [p for p in self.images if p.stem.lower() == f"{key}_out"]
+        match = match or [p for p in self.images if key in p.stem.lower()]
+        if not match:
+            have = ", ".join(p.name for p in self.images)
+            raise GaeaError("unknown_output", f"No output matches {output!r}", f"have: {have}")
+        return match[0]
+
+    def pick(self, output: str | None) -> Path:
+        """The named output; without a name a height map first, then colour, then masks."""
+        if output:
+            return self.find(output)
+        if self.chosen:
+            return self.chosen
+        order = {"height": 0, "color": 1, "mask": 2}
+        return min(self.images, key=lambda p: (order[self.kind(p)], p.name))
+
+    def of_kind(self, kind: str) -> list[Path]:
+        return [p for p in self.images if self.kind(p) == kind]
+
+
+def _pictures(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in imaging.IMAGE_SUFFIXES)
+
+
+def _from_path(text: str) -> Build:
+    path = Path(text.strip().strip('"'))
+    if not path.is_absolute():
+        raise GaeaError("bad_path", f"{path} is not a full path", "pass a full path, or job")
+    folder = path if path.is_dir() else path.parent
+    if path.is_dir() and not _pictures(path):
+        raise GaeaError("no_outputs", f"{path} holds no pictures", "pass a build folder or an output file")
+    doc = sc.terrain_of_build(folder)
+    if path.is_dir():
+        images = _pictures(folder)
+    else:  # its neighbours count only in a build folder: elsewhere they are unrelated pictures
+        images = sorted({path, *_pictures(folder)}) if doc is not None and path.is_file() else [path]
+    kinds = output_kinds(doc) if doc is not None else {}
+    return Build(images, kinds, folder.name, folder.name, None if path.is_dir() else path)
+
+
+def open_build(job: str | None, file: str | None) -> Build:
     if file:
-        path = Path(file.strip().strip('"'))
-        if not path.is_absolute():
-            raise GaeaError("bad_path", f"{path} is not a full path", "pass a full path, or job")
-        return path, None, path.parent.name
+        return _from_path(file)
     manager = get_manager()
     jobs = manager.all()
     if job is None and not jobs:
@@ -59,28 +143,413 @@ def pick_output(job: str | None, file: str | None, output: str | None) -> tuple[
         raise GaeaError(
             "no_outputs", f"{found.id} ({found.state}) has no image outputs", f"jobs report job={found.id}"
         )
-    kinds = _kinds(Path(found.terrain))
+    folder = Path(found.buildpath).name
+    label = f"{folder} [{found.label}]" if found.label else folder
+    return Build(images, _kinds(Path(found.terrain)), folder, label)
+
+
+def pick_output(job: str | None, file: str | None, output: str | None) -> tuple[Path, str | None, str]:
+    """The image to show: (path, kind from the terrain's export marks, a short name for the preview)."""
+    if file and not Path(file.strip().strip('"')).is_dir():
+        found = _from_path(file)
+        path = found.chosen or found.images[0]
+        return path, found.kinds.get(path.stem.lower()), found.name
+    build = open_build(job, file)
+    chosen = build.pick(output)
+    return chosen, build.kinds.get(chosen.stem.lower()), build.name
+
+
+def _layer(build: Build, path: Path, width_m: float | None = None, relief_m: float | None = None) -> fb.Layer:
+    loaded = build.load(path)
+    kind = build.kind(path)
+    if kind == "color" and not loaded.is_color:
+        kind = "height"  # a grey picture stored as RGB
+    scale = sc.for_output(path, width_m, relief_m)
+    return fb.Layer(path.stem.removesuffix("_Out"), kind, loaded.data, scale, path, build.label)
+
+
+def _height(build: Build, output: str | None, width_m: float | None, relief_m: float | None) -> fb.Layer:
+    """The height map a relief picture is made from."""
     if output:
-        key = output.lower()
-        match = [p for p in images if key == p.name.lower() or key == p.stem.lower()]
-        match = match or [p for p in images if key in p.stem.lower()]
-        if not match:
-            raise GaeaError(
-                "unknown_output",
-                f"No output matches {output!r}",
-                "have: " + ", ".join(p.name for p in images),
-            )
-        chosen = match[0]
-    else:  # a height map first, then colour, then masks
+        path = build.find(output)
+    elif build.chosen and build.kind(build.chosen) == "height":
+        path = build.chosen
+    else:
+        path = next(iter(build.of_kind("height")), None)
+    if path is None or build.kind(path) != "height":
+        raise GaeaError(
+            "no_height_map",
+            f"{path.name if path else build.name} is not a height map",
+            "pass output=<a height output>; have: " + ", ".join(p.name for p in build.images),
+        )
+    return _layer(build, path, width_m, relief_m)
 
-        def rank(path: Path) -> tuple[int, str]:
-            kind = kinds.get(path.stem.lower(), "height")
-            if kind != "mask" and imaging.is_color_file(path):
-                kind = "color"
-            return ({"height": 0, "color": 1}.get(kind, 2), path.name)
 
-        chosen = min(images, key=rank)
-    return chosen, kinds.get(chosen.stem.lower()), Path(found.buildpath).name
+def _masks(build: Build, names: list[str] | None) -> list[fb.Layer]:
+    paths = [build.find(n) for n in names] if names else build.of_kind("mask")
+    if not names and len(paths) > fb.MAX_MASKS:
+        raise GaeaError(
+            "too_many_masks",
+            f"{len(paths)} masks in this build, at most {fb.MAX_MASKS} fit in one picture",
+            "pass masks=[…]: " + ", ".join(p.stem for p in paths),
+        )
+    build.preload(paths)
+    return [_layer(build, p) for p in dict.fromkeys(paths)]
+
+
+def _keep(cfg: Config, name: str, picture: np.ndarray, size: int, png: bool) -> tuple[list[str], Image]:
+    """Encode a picture, keep it in today's previews (never over another one); returns lines and image."""
+    data, width, height = imaging.encode(picture, size, png, quality=85)
+    suffix = ".png" if png else ".jpg"
+    folder = previews_dir(cfg)
+    target, number = folder / f"{name}_{width}{suffix}", 2
+    while target.exists() and target.read_bytes() != data:
+        target = folder / f"{name}_{width}_{number}{suffix}"
+        number += 1
+    if not target.exists():
+        target.write_bytes(data)
+    kind = "png" if png else "jpeg"
+    return [f"saved: {target} ({width}x{height})"], Image(data=data, format=kind)
+
+
+# -- numbers ---------------------------------------------------------------------------------------
+
+
+def _mask_line(row: dict[str, Any]) -> str:
+    extra = f", shown x{row['gain']:g} brighter" if row.get("gain", 1.0) > 1 else ""
+    return (
+        f"{row['name']}: {row['cover_50_pct']:g}% at 0.5 or above, {row['cover_10_pct']:g}% at 0.1 or above, "
+        f"mean {row['mean']:g}{extra}"
+    )
+
+
+def _measure(layer: fb.Layer) -> tuple[dict[str, Any], list[str]]:
+    if layer.kind == "mask":
+        found = imaging.mask_stats(layer.data)
+        return found, imaging.mask_warnings(found)
+    if layer.kind == "color":
+        found = imaging.color_stats(layer.data)
+        return found, imaging.color_warnings(found)
+    found = imaging.stats(layer.data, layer.scale)
+    return found, imaging.stats_warnings(found)
+
+
+def _number_lines(layer: fb.Layer, found: dict[str, Any]) -> list[str]:
+    spread = " ".join(f"p{q} {found[f'p{q}']:g}" for q in imaging.PERCENTILES)
+    if layer.kind == "mask":
+        return [
+            f"coverage: {found['cover_10_pct']:g}% at 0.1 or above, {found['cover_50_pct']:g}% at 0.5, "
+            f"{found['cover_90_pct']:g}% at 0.9",
+            f"min {found['min']:g} max {found['max']:g} mean {found['mean']:g} | {spread}",
+            f"at 0: {found['at_zero_pct']:g}%, at 1: {found['at_one_pct']:g}%",
+        ]
+    if layer.kind == "color":
+        return [
+            f"mean rgb {found['mean_rgb']}, brightness {found['mean']:g}, variation {found['variation']:g}",
+            f"brightness {spread}",
+            f"black {found['black_pct']:g}%, white {found['white_pct']:g}%",
+        ]
+    base = layer.scale.base_m
+    span = ""
+    if base is not None:
+        low, high = (base + found[k] * layer.scale.relief_m for k in ("min", "max"))
+        span = f", altitude {low:.1f} to {high:.1f} m"
+    return [
+        f"scale: {layer.scale.text()}",
+        f"min {found['min']:g} max {found['max']:g} mean {found['mean']:g} range {found['range']:g} "
+        f"= {found['relief_used_m']:g} m{span}",
+        spread,
+        f"at 0: {found['at_zero_pct']:g}%, at 1: {found['at_one_pct']:g}%",
+        f"slope: mean {found['mean_slope_deg']:g}, p95 {found['p95_slope_deg']:g}, "
+        f"max {found['max_slope_deg']:g} deg, flat {found['flat_pct']:g}%",
+    ]
+
+
+def _short(layer: fb.Layer, found: dict[str, Any]) -> str:
+    if layer.kind == "mask":
+        return _mask_line({"name": layer.name, **found})
+    if layer.kind == "color":
+        return f"{layer.name}: colour, mean rgb {found['mean_rgb']}, variation {found['variation']:g}"
+    return (
+        f"{layer.name}: height {found['min']:g} to {found['max']:g} ({found['relief_used_m']:g} m), "
+        f"slope mean {found['mean_slope_deg']:g} max {found['max_slope_deg']:g} deg"
+    )
+
+
+def _stats(build: Build, output: str | None, detail: bool, width: float | None, relief: float | None) -> str:
+    if output and output.lower() == "all":
+
+        def one(path: Path) -> tuple[dict[str, Any], str]:
+            alone = Build([path], build.kinds, build.name, build.label)  # freed when it is measured
+            layer = _layer(alone, path, width, relief)
+            found, warnings = _measure(layer)
+            line = _short(layer, found) + (f" | warning: {warnings[0]}" if warnings else "")
+            return {"file": str(path), "kind": layer.kind, **found, "warnings": warnings}, line
+
+        with ThreadPoolExecutor(fb.WORKERS) as pool:
+            measured = list(pool.map(one, build.images))
+        rows, lines = [row for row, _ in measured], [line for _, line in measured]
+        return to_json(rows) if detail else reply([f"{len(rows)} outputs of {build.label}:", *lines])
+    path = build.pick(output)
+    layer = _layer(build, path, width, relief)
+    found, warnings = _measure(layer)
+    high, wide = layer.data.shape[:2]
+    if detail:
+        scale = {
+            "width_m": layer.scale.width_m,
+            "relief_m": layer.scale.relief_m,
+            "base_altitude_m": layer.scale.base_m,
+            "source": layer.scale.source,
+        }
+        head = {"file": str(path), "kind": layer.kind, "width": wide, "height": high, "scale": scale}
+        return to_json({**head, **found, "warnings": warnings})
+    source = build.load(path).source
+    lines = [f"{path.name}: {wide}x{high} {source}, {layer.kind}", *_number_lines(layer, found)]
+    return reply([*lines, *(f"warning: {w}" for w in warnings)])
+
+
+# -- pictures --------------------------------------------------------------------------------------
+
+
+def _image(
+    cfg: Config,
+    build: Build,
+    output: str | None,
+    size: int | None,
+    png: bool,
+    mode: str,
+    width_m: float | None,
+    relief_m: float | None,
+) -> list[Any]:
+    layer = _layer(build, build.pick(output), width_m, relief_m)
+    assert layer.path is not None
+    loaded = build.load(layer.path)
+    if mode == "auto" and layer.kind == "mask":
+        mode = "gray"
+    shown = "colour" if loaded.is_color and mode in ("auto", "color") else "mask"
+    if shown == "mask" and mode in ("auto", "hillshade"):
+        shown = "hillshade"
+    side = size or cfg.preview_size
+    if shown == "hillshade":  # averaged down first: shading a 4096 map to show 512 px is wasted work
+        small = fb.fit(layer.gray, fb.inside(layer.data, min(2 * side, 2048)))
+        loaded = imaging.Loaded(small, loaded.source, 1)
+    lines, image = _keep(
+        cfg,
+        f"{build.name}__{layer.path.stem}",
+        imaging.render(loaded, mode, layer.scale),
+        side,
+        png,
+    )
+    high, wide = layer.data.shape[:2]
+    head = f"{layer.path.name} ({wide}x{high} {loaded.source}) as {shown}"
+    found, warnings = _measure(layer)
+    about = [f"scale: {layer.scale.text()}"] if shown == "hillshade" else [_short(layer, found)]
+    notes = [f"warning: {w}" for w in warnings]
+    return [reply([head, *about, *lines, *notes, *size_lines(cfg)]), image]
+
+
+def _drape(
+    build: Build, height: fb.Layer, wanted: str, masks: list[str] | None
+) -> tuple[np.ndarray | None, str, list[dict[str, Any]]]:
+    """The colours laid over a 3D view: (sRGB 0..1 or None for plain relief, its name, mask numbers)."""
+    if wanted == "none":
+        return None, "plain relief", []
+    side = fb.inside(height.data, render3d.MAX_GRID)
+    if wanted == "masks" or (wanted == "auto" and masks):
+        flat = np.full((side[1], side[0]), 0.72, dtype=np.float32)
+        picture, rows = fb.paint(flat, _masks(build, masks))
+        return picture, "masks", rows
+    if wanted == "auto":
+        path = next(iter(build.of_kind("color")), None)
+        if path is None:
+            return None, "plain relief", []
+    else:
+        path = build.find(wanted)
+    layer = _layer(build, path)
+    return fb.fit(layer.data, side), layer.name, []
+
+
+def _render3d(
+    cfg: Config,
+    build: Build,
+    height: fb.Layer,
+    size: int,
+    png: bool,
+    drape: str,
+    masks: list[str] | None,
+    camera: render3d.Camera,
+    sun: render3d.Sun,
+    exaggeration: float,
+) -> list[Any]:
+    colors, name, rows = _drape(build, height, drape, masks)
+    shape = (size, round(size * 0.625))
+    picture, info = render3d.render(height.data, height.scale, colors, camera, sun, shape, exaggeration)
+    if rows:
+        picture = np.vstack([picture, fb.mask_legend(size, rows)])
+    lines, image = _keep(cfg, f"{build.name}__3d", picture, max(picture.shape[:2]), png)
+    eye = info["eye_m"]
+    if camera.eye is not None:
+        place = f"camera in the terrain at {camera.eye}, {camera.eye_height_m:g} m above ground"
+    else:
+        place = f"camera at bearing {camera.azimuth:g}, {camera.elevation:g} deg up, zoom {camera.zoom:g}"
+    text = [
+        f"{height.name} in 3D with {name}, looking towards {info['looking_deg']:g} deg (0 = top of the map)",
+        f"{place}; eye at {eye[0]:g} m east, {eye[1]:g} m north, {eye[2]:g} m up",
+        f"scale: {height.scale.text()}",
+        f"vertical exaggeration x{exaggeration:g}" if exaggeration != 1.0 else "",
+        *(_mask_line(r) for r in rows),
+        *lines,
+        "warning: the terrain fills little of the picture: move the camera"
+        if info["terrain_pct"] < 10
+        else "",
+        *(f"warning: {w}" for w in _measure(height)[1]),
+    ]
+    return [reply([*text, *size_lines(cfg)]), image]
+
+
+def _overlay(
+    cfg: Config, build: Build, base: fb.Layer, masks: list[str] | None, size: int, png: bool
+) -> list[Any]:
+    layers = _masks(build, masks)
+    picture, rows = fb.overlay(base, layers, size)
+    lines, image = _keep(cfg, f"{build.name}__overlay", picture, max(picture.shape[:2]), png)
+    shared = [f"overlap: {a} and {b} on {pct:g}% of the terrain" for a, b, pct in fb.overlaps(layers)[:3]]
+    notes = [f"warning: {r['name']}: {w}" for r in rows for w in imaging.mask_warnings(r)]
+    head = f"{len(rows)} masks over {base.name}, north up"
+    return [reply([head, *(_mask_line(r) for r in rows), *shared, *lines, *notes, *size_lines(cfg)]), image]
+
+
+def _sheet(
+    cfg: Config,
+    build: Build,
+    height: fb.Layer,
+    masks: list[str] | None,
+    size: int,
+    png: bool,
+    camera: render3d.Camera,
+    sun: render3d.Sun,
+) -> list[Any]:
+    path = next(iter(build.of_kind("color")), None)
+    color = _layer(build, path) if path else None
+    layers = _masks(build, masks)
+    picture, rows, _ = fb.sheet(height, color, layers, size, camera, sun)
+    lines, image = _keep(cfg, f"{build.name}__sheet", picture, max(picture.shape[:2]), png)
+    found, warnings = _measure(height)
+    if color:
+        warnings += [f"{color.name}: {w}" for w in _measure(color)[1]]
+    warnings += [f"{r['name']}: {w}" for r in rows for w in imaging.mask_warnings(r)]
+    text = [f"sheet of {build.label}", f"scale: {height.scale.text()}", _short(height, found)]
+    text += [*(_mask_line(r) for r in rows), *lines, *(f"warning: {w}" for w in warnings)]
+    return [reply([*text, *size_lines(cfg)]), image]
+
+
+def _difference_lines(a: fb.Layer, b: fb.Layer, n: dict[str, Any]) -> list[str]:
+    if n["identical"]:
+        lines = ["identical: every compared pixel is the same"]
+    elif n["kind"] == "height":
+        lines = [
+            f"B - A: mean {n['mean_m']:g} m, rms {n['rms_m']:g} m, raised up to {n['max_raised_m']:g} m, "
+            f"lowered up to {n['max_lowered_m']:g} m",
+            f"half of the terrain moved less than {n['p50_abs_m']:g} m, 95% less than {n['p95_abs_m']:g} m; "
+            f"{n['changed_pct']:g}% by more than {n['changed_from_m']:g} m",
+        ]
+        if "raised_m3" in n:
+            lines.append(f"volume: +{n['raised_m3']:,} m3, -{n['lowered_m3']:,} m3")
+    elif n["kind"] == "mask":
+        first, second = n["cover_50_pct"]
+        lines = [
+            f"coverage at 0.5: {first:g}% -> {second:g}% (+{n['gained_pct']:g}, -{n['lost_pct']:g})",
+            f"agreement (intersection / union): {n['overlap_iou']}, mean difference {n['mean_abs']:g}",
+        ]
+    else:
+        lines = [
+            f"mean difference {n['mean_diff_255']:g} of 255, largest {n['max_diff_255']}",
+            f"changed: {n['changed_pct']:g}% of the pixels",
+        ]
+    if a.kind == "height":
+        lines.append(f"scale A: {a.scale.text()}")
+        if not n["same_scale"]:
+            lines += [f"scale B: {b.scale.text()}", "warning: different scales, compared in metres"]
+        if (a.scale.base_m is None) != (b.scale.base_m is None):
+            lines.append("warning: only one build knows its altitude; heights are compared from 0")
+    if n["resampled"]:
+        size = "x".join(str(v) for v in n["compared_px"])
+        lines.append(f"note: different sizes, compared at {size}: some of the difference comes from that")
+    return lines
+
+
+def _compare(
+    cfg: Config,
+    build: Build,
+    others: list[str],
+    output: str | None,
+    size: int,
+    png: bool,
+    detail: bool,
+    solid: bool,
+    camera: render3d.Camera,
+    sun: render3d.Sun,
+    width_m: float | None,
+    relief_m: float | None,
+) -> Any:
+    def is_path(text: str) -> bool:
+        return Path(text.strip().strip('"')).is_absolute()
+
+    layers = [_layer(build, build.pick(output), width_m, relief_m)]
+    build.cache.clear()
+    assert layers[0].path is not None
+    wanted = output or layers[0].path.name  # the same output of the other builds
+    for ref in others:
+        if ref.strip().lower() == INPUT:  # what the graph did to its source: the source comes first
+            layers.insert(0, _source_layer(layers[0]))
+            continue
+        found = open_build(None, ref) if is_path(ref) else open_build(ref, None)
+        path = found.chosen or found.find(wanted)
+        layers.append(_layer(found, path, width_m, relief_m))
+        found.cache.clear()
+    if len(layers) == 2:
+        a, b = layers
+        picture, numbers = fb.compare(a, b, size)
+        if detail:
+            return to_json({"a": str(a.path), "b": str(b.path), **numbers})
+        head = [
+            f"A = {a.source}: {a.path.name if a.path else a.name}",
+            f"B = {b.source}: {b.path.name if b.path else b.name}",
+        ]
+        text = [*head, *_difference_lines(a, b, numbers)]
+    else:
+        if len({layer.kind for layer in layers}) > 1:
+            raise GaeaError("different_kinds", "The outputs are of different kinds", "pass output=<name>")
+        rows = [(layer, _measure(layer)[0]) for layer in layers]
+        if detail:
+            return to_json([{"file": str(x.path), "label": x.source, **found} for x, found in rows])
+        picture = fb.contact(layers, size, solid, camera, sun)
+        text = [f"{len(layers)} builds, {layers[0].name}, row by row:"]
+        text += [f"{x.source}: {_short(x, found).split(': ', 1)[1]}" for x, found in rows]
+    lines, image = _keep(cfg, f"{build.name}__compare_{layers[0].name}", picture, max(picture.shape[:2]), png)
+    return [reply([*text, *lines, *size_lines(cfg)]), image]
+
+
+def _source_layer(built: fb.Layer) -> fb.Layer:
+    """The height map a build imports, at the build's own scale (0..1 is the same span of metres)."""
+    assert built.path is not None
+    path = sc.input_of_build(built.path.parent)
+    if path is None or path.suffix.lower() not in imaging.IMAGE_SUFFIXES or built.kind != "height":
+        raise GaeaError(
+            "no_input",
+            "This build has no imported height map to compare with",
+            "compare a height output of a terrain with an Import node, or pass a path in others",
+        )
+    data = imaging.load_image(path).data
+    return fb.Layer(path.stem, "height", data, built.scale, path, f"input {path.name}")
+
+
+def _pair(value: list[float] | None, name: str) -> tuple[float, float] | None:
+    if value is None:
+        return None
+    if len(value) != 2 or not all(0.0 <= v <= 1.0 for v in value):
+        raise GaeaError("bad_camera", f"{name} {value}", f"{name}=[x, y] as 0..1 from the top-left corner")
+    return float(value[0]), float(value[1])
 
 
 def make_preview(
@@ -92,46 +561,50 @@ def make_preview(
     png: bool = False,
     mode: str = "auto",
     detail: bool = False,
+    masks: list[str] | None = None,
+    others: list[str] | None = None,
+    drape: str = "auto",
+    azimuth: float = 200.0,
+    elevation: float = 30.0,
+    zoom: float = 1.0,
+    target: list[float] | None = None,
+    eye: list[float] | None = None,
+    eye_height_m: float = 30.0,
+    sun: list[float] | None = None,
+    exaggeration: float = 1.0,
+    width_m: float | None = None,
+    relief_m: float | None = None,
 ) -> Any:
     cfg = get_config()
-    path, kind, name = pick_output(job, file, output)
+    if action == "compare":
+        need(job or file, "job or file (the first build)", action)
+        need(others, "others (the builds to compare it with)", action)
+    if sun is not None and (len(sun) != 2 or not 0.0 <= sun[0] <= 360.0 or not 3.0 <= sun[1] <= 90.0):
+        raise GaeaError("bad_sun", f"sun {sun}", "sun=[azimuth 0..360, altitude 3..90]")
+    light = render3d.Sun(*sun) if sun else render3d.Sun()
+    middle = _pair(target, "target") or (0.5, 0.5)
+    camera = render3d.Camera(azimuth, elevation, zoom, middle, _pair(eye, "eye"), eye_height_m)
+    build = open_build(job, file)
     if action == "stats":
-        loaded = imaging.load_image(path)
-        found = imaging.stats(loaded.data)
-        width, height = loaded.data.shape[1], loaded.data.shape[0]
-        if detail:
-            return to_json({"file": str(path), "width": width, "height": height, **found})
-        lines = [
-            f"{path.name}: {width}x{height} {loaded.source}"
-            + (", colour (stats of the brightness)" if loaded.is_color else ""),
-            f"min {found['min']} max {found['max']} mean {found['mean']} range {found['range']}",
-            f"flat {found['flat_pct']}% clipped {found['clipped_pct']}% "
-            f"mean slope {found['mean_slope_deg']} deg",
-            *(
-                f"warning: {w}"
-                for w in imaging.stats_warnings(found)
-                if kind != "mask" and not loaded.is_color
-            ),
-        ]
-        return reply(lines)
-    if mode == "auto" and kind == "mask":
-        mode = "gray"
-    made = imaging.preview(path, size or cfg.preview_size, png, mode)
-    suffix = ".png" if png else ".jpg"
-    target = previews_dir(cfg) / f"{name}__{path.stem}_{made['width']}{suffix}"
-    number = 2
-    while target.exists() and target.read_bytes() != made["data"]:  # never overwrite another picture
-        target = target.with_name(f"{name}__{path.stem}_{made['width']}_{number}{suffix}")
-        number += 1
-    if not target.exists():
-        target.write_bytes(made["data"])
-    source = "x".join(str(v) for v in made["source_size"])
-    shown = "colour" if made["kind"] == "color" else ("mask" if mode == "gray" else "hillshade")
-    picture = f"{made['width']}x{made['height']} {made['format']}"
-    lines = [f"{path.name} ({source} {made['source']}) as {shown}, {picture}", f"saved: {target}"]
-    if made["stats"] and shown == "hillshade":
-        lines += [f"warning: {w}" for w in imaging.stats_warnings(made["stats"])]
-    return [reply(lines + size_lines(cfg)), Image(data=made["data"], format=made["format"])]
+        return _stats(build, output, detail, width_m, relief_m)
+    if action == "image":
+        return _image(cfg, build, output, size, png, mode, width_m, relief_m)
+    size = size or SIZES[action]
+    if action == "compare":
+        solid = mode == "auto"
+        return _compare(
+            cfg, build, others or [], output, size, png, detail, solid, camera, light, width_m, relief_m
+        )
+    if action == "overlay" and output and build.kind(build.find(output)) == "color":
+        return _overlay(cfg, build, _layer(build, build.find(output)), masks, size, png)
+    if action == "sheet" and len(build.images) <= fb.MAX_MASKS + 2:
+        build.preload(build.images)
+    height = _height(build, output, width_m, relief_m)
+    if action == "overlay":
+        return _overlay(cfg, build, height, masks, size, png)
+    if action == "sheet":
+        return _sheet(cfg, build, height, masks, size, png, camera, light)
+    return _render3d(cfg, build, height, size, png, drape, masks, camera, light, exaggeration)
 
 
 def register(mcp: MCPServer) -> None:
@@ -139,27 +612,76 @@ def register(mcp: MCPServer) -> None:
 
     @mcp.tool(name="preview", structured_output=False)
     def preview(
-        action: Annotated[PreviewAction, Field(description="image | stats")],
+        action: Annotated[
+            PreviewAction, Field(description="image | stats | render3d | overlay | sheet | compare")
+        ],
         job: Annotated[
             str | None, Field(max_length=20, description="build job id; default: the newest")
         ] = None,
         file: Annotated[
-            str | None, Field(max_length=260, description="path of an output image instead")
+            str | None, Field(max_length=260, description="path of an output image or build folder instead")
         ] = None,
         output: Annotated[
-            str | None, Field(max_length=80, description="which output of the job, e.g. Flow or Color_Out")
+            str | None,
+            Field(max_length=80, description="which output, e.g. Flow or Color_Out; stats: all = every one"),
         ] = None,
         size: Annotated[
-            int | None, Field(ge=64, le=2048, description="longer side in px; default 512")
+            int | None,
+            Field(ge=64, le=2048, description="width in px; default 512, 768 (3D, overlay), 1024+ (sheets)"),
         ] = None,
         png: Annotated[bool, Field(description="PNG instead of JPEG")] = False,
-        mode: Annotated[PreviewMode, Field(description="auto | hillshade | gray | color")] = "auto",
-        detail: Annotated[bool, Field(description="stats: JSON result")] = False,
+        mode: Annotated[
+            PreviewMode,
+            Field(description="image: auto | hillshade | gray | color; compare 3+: hillshade = no 3D"),
+        ] = "auto",
+        detail: Annotated[bool, Field(description="stats, compare: JSON numbers, no picture")] = False,
+        masks: Annotated[
+            list[str] | None, Field(max_length=6, description="overlay, sheet, render3d: which mask outputs")
+        ] = None,
+        others: Annotated[
+            list[str] | None,
+            Field(
+                min_length=1,
+                max_length=MAX_OTHERS,
+                description="compare: job ids, paths, or input = the imported DEM",
+            ),
+        ] = None,
+        drape: Annotated[
+            str, Field(max_length=80, description="render3d colours: auto | none | masks | an output name")
+        ] = "auto",
+        azimuth: Annotated[
+            float, Field(ge=0, le=360, description="3D: bearing the camera stands at (0 = top of the map)")
+        ] = 200.0,
+        elevation: Annotated[float, Field(ge=5, le=55, description="3D: camera height in degrees")] = 30.0,
+        zoom: Annotated[float, Field(ge=0.5, le=20, description="3D: closer to target")] = 1.0,
+        target: Annotated[
+            list[float] | None, Field(min_length=2, max_length=2, description="3D: look at [x, y], 0..1")
+        ] = None,
+        eye: Annotated[
+            list[float] | None,
+            Field(min_length=2, max_length=2, description="3D: stand in the terrain at [x, y], 0..1"),
+        ] = None,
+        eye_height_m: Annotated[
+            float, Field(ge=1, le=5000, description="3D with eye: metres above ground")
+        ] = 30.0,
+        sun: Annotated[
+            list[float] | None, Field(min_length=2, max_length=2, description="3D: [azimuth, altitude]")
+        ] = None,
+        exaggeration: Annotated[
+            float, Field(ge=0.1, le=10, description="render3d: vertical, 1 = true")
+        ] = 1.0,
+        width_m: Annotated[
+            float | None, Field(gt=0, description="terrain width if the build does not know it (+ relief_m)")
+        ] = None,
+        relief_m: Annotated[float | None, Field(gt=0, description="metres between height 0 and 1")] = None,
     ) -> list[Any] | str:
-        """Look at a build output: image (hillshade/colour preview, 512 px JPEG) or stats (height numbers)."""
+        """See a build: image, render3d (perspective), overlay (masks on relief), sheet (4 views), compare (before/after, sweeps), or stats (numbers)."""  # noqa: E501
 
         def work() -> Any:
-            return make_preview(action, job, file, output, size, png, mode, detail)
+            return make_preview(
+                action, job, file, output, size, png, mode, detail, masks, others, drape, azimuth, elevation,
+                zoom, target, eye, eye_height_m, sun, exaggeration, width_m, relief_m,
+            )  # fmt: skip
 
         log.info("preview action=%s", action)
         try:

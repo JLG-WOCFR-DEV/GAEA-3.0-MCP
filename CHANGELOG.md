@@ -3,6 +3,25 @@
 **GAEA 3.0 - MCP** — Gaea 3.0 port & v2.x development by **Jérôme Le Gousse** (JLG-WOCFR-DEV).
 Original Gaea 2 creator: Thilothaman Viswesvaran — thiloth.studio@gmail.com.
 
+## 2.4.0 — 2026-12-22
+
+- **Real scale in every preview and slope.** Hillshades, `preview stats` and `images make_mask mode=slope`
+  assumed 5000 x 2500 m for any terrain. They now read the width and relief of the build (manifest, else
+  the terrain copy in the build folder, else the DEM's `.meta.json`; a region counts for its share of the
+  width) and say so when the scale is unknown. `width_m` + `relief_m` can be given by hand. **Slope masks
+  made by `make_mask` from terrains with another scale come out different from 2.3.**
+- **`preview render3d`** (`core/render3d.py`): perspective view with true proportions, cast shadows and a
+  draped colour map or masks; orbit camera or a camera standing in the terrain. NumPy only: no window, no
+  GPU, repeatable.
+- **`preview overlay`, `sheet`, `compare`** (`core/feedback.py`): masks on the relief with coverage and
+  overlaps; four views in one picture; before / after with the difference in metres and m3, side-by-side
+  sheets of 3 to 8 builds, and `others=["input"]` to measure how far a build moved from its source DEM.
+- **`preview stats`**: percentiles, pixels at 0 and at 1, coverage at 0.1 / 0.5 / 0.9, slope percentiles,
+  altitudes when known; warnings for constant, empty, faint or clipped outputs; `output=all`.
+- `file` also takes a build folder. An output called `Height` now means `Height_Out`, not the first name
+  that contains it (`Height_Deposits`).
+- `jobs status` and the two prompts point to `preview sheet`.
+
 ## 2.3.0 — 2026-12-21
 
 - **Project identity & credits:** renamed repository and documentation to **GAEA 3.0 - MCP**

@@ -26,7 +26,7 @@ import numpy as np
 from PIL import Image as PILImage
 
 from ..config import Config, get_config
-from . import geo, imaging
+from . import geo, imaging, scale
 from .errors import GaeaError
 from .sandbox import clean_name, clean_run_name, next_version, today_dir
 
@@ -517,18 +517,23 @@ def make_mask(
     invert: bool = False,
     name: str | None = None,
     cfg: Config | None = None,
+    width_m: float | None = None,
+    relief_m: float | None = None,
 ) -> tuple[Prepared, float]:
     """A mask (16-bit grey PNG) from a height map: where the height (0..1) or the slope (degrees) lies
-    between ``low`` and ``high``, with a soft edge of ``feather`` (same unit). Returns it and its cover %."""
+    between ``low`` and ``high``, with a soft edge of ``feather`` (same unit). Returns it and its cover %.
+
+    Slopes are measured at the scale of the build or DEM the picture comes from, unless given here."""
     cfg = cfg or get_config()
     if mode not in ("height", "slope"):
         raise GaeaError("bad_mode", f"mode {mode!r}", "use height or slope")
     data, source, stem = read_source(image_path, None, cfg)
     height = to_gray(data).astype(np.float64)
+    notes: list[str] = []
     if mode == "slope":
-        cell = imaging.TERRAIN_WIDTH_M / height.shape[1]
-        dy, dx = np.gradient(height * imaging.TERRAIN_HEIGHT_M, cell)
-        value = np.degrees(np.arctan(np.hypot(dx, dy)))
+        measured = scale.for_output(Path(image_path.strip().strip('"')), width_m, relief_m)
+        notes.append(f"slope at {measured.text()}")
+        value = imaging.slope_deg(height, measured).astype(np.float64)
         full = 90.0
     else:
         value, full = height, 1.0
@@ -545,7 +550,7 @@ def make_mask(
     if invert:
         mask = 1.0 - mask
     path = save_gray16(mask.astype(np.float32), inputs_dir(cfg), clean_name(name or f"{stem}_{mode}_mask"))
-    made = Prepared(path, mask.shape[1], mask.shape[0], source)
+    made = Prepared(path, mask.shape[1], mask.shape[0], source, notes=notes)
     return made, round(100.0 * float(mask.mean()), 1)
 
 
