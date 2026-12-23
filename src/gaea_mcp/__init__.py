@@ -4,7 +4,7 @@ Gaea 3.0 port, v2.x architecture & maintenance: Jérôme Le Gousse (JLG-WOCFR-DE
 Original Gaea 2 creator: Thilothaman Viswesvaran <thiloth.studio@gmail.com>
 """
 
-__version__ = "2.5.0"
+__version__ = "2.6.0"
 __maintainer__ = "Jérôme Le Gousse"
 __author__ = "Jérôme Le Gousse; Thilothaman Viswesvaran"
 __contact__ = "thiloth.studio@gmail.com"

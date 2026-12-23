@@ -20,7 +20,7 @@ headless with `Gaea.Swarm.exe`, and returns pictures and measurements so Claude 
 13 tools, short results (15 lines at most), MCP over stdio. No Gaea files are included: the server
 uses your own Gaea install at runtime.
 
-**Version 2.5.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
+**Version 2.6.0** ([changelog](CHANGELOG.md) · [Feuille de route](ROADMAP.md)) · MIT
 
 **GAEA 3.0 - MCP** — Gaea 3.0 port, v2.x evolution & maintenance by **Jérôme Le Gousse** ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)).
 Originally created for Gaea 2 by Thilothaman Viswesvaran — thiloth.studio@gmail.com. See [Gaea 3](#gaea-3) below.
@@ -221,6 +221,7 @@ Nothing needs to be configured. What the server uses, and how to change it:
 | Logs | `<data folder>\logs\gaea-mcp.log` | `GAEA_MCP_LOG_DIR` |
 | Sandbox upkeep | 14 days retention, warning above 10 GB | `GAEA_MCP_SANDBOX_RETENTION_DAYS`, `GAEA_MCP_SANDBOX_MAX_GB` |
 | Builds | 1200 s timeout, 1024 px drafts, 512 px previews | `GAEA_MCP_BUILD_TIMEOUT_S`, `GAEA_MCP_DRAFT_RESOLUTION`, `GAEA_MCP_PREVIEW_SIZE` |
+| Sleep | the PC does not fall asleep during a build; the screen may turn off | `GAEA_MCP_KEEP_AWAKE` (`0` to allow sleep) |
 
 Set environment variables in the `env` block of the MCP entry. Or write the same names in lower case,
 without the `GAEA_MCP_` prefix, into an optional `config.toml` in the data folder; environment variables
@@ -454,6 +455,7 @@ Python 3.11 or newer (uv installs it for you).
 | **uv not found** (the server does not appear, or "spawn uv ENOENT") | Use the full path of `uv.exe` as `command`, for example `C:\\Users\\<you>\\.local\\bin\\uv.exe` (`where.exe uv` prints it). Restart Claude. |
 | **"Setting up, try again in a few seconds"** (`setting_up`) | Wait. The first start builds the node data from your Gaea install. Ask again a moment later; `gaea doctor` shows the setup status. |
 | **Swarm errors** (`build_failed`, `swarm_crashed`, `build_timeout`) | Ask for `gaea doctor` and `gaea logs`. `jobs report` names the failing node and the log lines. Build once more; lower the resolution; check that the terrain opens in Gaea (`files open_in_gaea`). A licence problem shows in the report too: Swarm needs the same licence as Gaea. |
+| **Many "Gaea Diagnostics" windows** | The Gaea window crashed, not a build. It happens when the PC goes to sleep with Gaea open: the 3D view loses the graphics card and Gaea opens one window per failed attempt. Close them, and close Gaea before leaving the PC. `gaea doctor` shows the last crash and how many windows remain. |
 | **The server does not start** | Run `uv --directory "D:\Tools\gaea-mcp" run gaea-mcp doctor` in a terminal: it prints every check. The log is `<data folder>\logs\gaea-mcp.log` (`gaea logs`). |
 | **`confirm_required`** | Not an error: Claude must ask you first. Say yes or no in the chat. |
 

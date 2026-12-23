@@ -3,6 +3,18 @@
 **GAEA 3.0 - MCP** — Gaea 3.0 port & v2.x development by **Jérôme Le Gousse** (JLG-WOCFR-DEV).
 Original Gaea 2 creator: Thilothaman Viswesvaran — thiloth.studio@gmail.com.
 
+## 2.6.0 — 2026-12-23
+
+- **The PC stays awake during a build.** Windows counts a computing PC with nobody at the keyboard as idle, and
+  its sleep stopped long builds. Each build worker now asks for no automatic sleep and releases the request at
+  the end. The screen may still turn off, and sleep asked by hand still works. `GAEA_MCP_KEEP_AWAKE=0` turns it off.
+- **Sleep is not counted in the build limit.** If the PC sleeps anyway, the limit (`GAEA_MCP_BUILD_TIMEOUT_S`) counts
+  only the time it was awake; before, a healthy build could be stopped at wake-up. `jobs status` says how long
+  the PC slept.
+- **`gaea doctor` reports crashes of the Gaea window** (`core/crashes.py`): the last one of the past 7 days, its
+  cause when it is known (the 3D view losing the graphics card at sleep), and the Diagnostics windows still open.
+  It closes nothing.
+
 ## 2.5.0 — 2026-12-22
 
 - **`create from_dem` keeps the survey (`style=faithful`, now its default).** The height map and the colour

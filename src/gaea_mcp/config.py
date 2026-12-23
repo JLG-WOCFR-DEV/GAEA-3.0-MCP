@@ -92,7 +92,8 @@ class Config:
     sandbox_retention_days: int = 14
     sandbox_max_gb: float = 10.0  # warning only
     max_concurrent_builds: int = 1
-    build_timeout_s: int = 1200
+    build_timeout_s: int = 1200  # the PC's sleep is not counted
+    keep_awake: bool = True  # no automatic sleep while a build runs
     draft_resolution: int = 1024
     preview_size: int = 512
     swarm_help_timeout_s: float = 4.0
@@ -381,6 +382,11 @@ def _convert(name: str, kind: type, raw: Any) -> Any:
         return tuple(Path(str(p).strip().strip('"')) for p in parts if str(p).strip())
     if kind is Path:
         return Path(str(raw).strip().strip('"'))
+    if kind is bool:
+        found = {"1": True, "true": True, "yes": True, "0": False, "false": False, "no": False}
+        if (text := str(raw).strip().lower()) not in found:
+            raise ValueError(name)
+        return found[text]
     if kind in (int, float) and isinstance(raw, bool):
         raise ValueError(name)
     return kind(raw.strip() if isinstance(raw, str) else raw)

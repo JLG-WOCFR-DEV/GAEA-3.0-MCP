@@ -1,6 +1,6 @@
 # Feuille de route — GAEA 3.0 - MCP
 
-Mise à jour du 22 décembre 2026 · Référence locale Gaea 3.0.0.3000 Pro sous Windows
+Mise à jour du 23 décembre 2026 · Référence locale Gaea 3.0.0.3000 Pro sous Windows
 Portage Gaea 3.0 & évolutions v2.x : **Jérôme Le Gousse** ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)) · Créateur original Gaea 2 : Thilothaman Viswesvaran
 
 La priorité est de pouvoir refaire un terrain à partir d’un relevé réel, puis de retrouver la même échelle, les mêmes masques et les bons fichiers dans Blender ou Unreal. L’ordre des versions à venir est une proposition.
@@ -11,7 +11,8 @@ La priorité est de pouvoir refaire un terrain à partir d’un relevé réel, p
 | 2.3 | Imports reproductibles, manifeste, Bake, cache | ✅ Livré |
 | **2.4** | **Retour visuel et mesures** | ✅ **Livré** |
 | 2.5 | Fidélité au relevé, rivière, passerelle Blender | ✅ Livrée |
-| 2.6 | Canopée, alentours, Unreal, Mixer, macros natives | Planifié |
+| 2.6 | Builds protégés de la veille, plantages de Gaea expliqués | ✅ Livrée |
+| 2.7 | Canopée, alentours, Unreal, Mixer, macros natives | Planifié |
 | 3.0 | Pilotage de Gaea ouvert | Faisabilité à vérifier |
 
 ## 2.4.0 · Retour visuel et mesures ✅ Livré
@@ -60,7 +61,13 @@ Comparaison avec des photos géolocalisées de Wikimedia Commons, depuis le mêm
 - Sans le relief lointain, l’horizon est vide. Une grille plus grossière autour de la tuile suffit.
 - Les strates sont inclinées et plissées, et l’ocre reste sous les surplombs.
 
-## 2.6 · Données autour du relevé et autres moteurs
+## 2.6.0 · Veille du PC et plantages de Gaea ✅ Livrée
+
+- **Origine.** 37 fenêtres « Gaea Diagnostics » ouvertes par un seul Gaea 3.0.0.3000. Les heures des rapports sont celles des mises en veille de Windows, à la seconde près. L’erreur est toujours la même : `WGL: Failed to make context current`. Le MCP n’y est pour rien, mais ses builds subissaient eux aussi la veille.
+- **PC éveillé pendant un build**, et veille retirée du temps limite.
+- **`gaea doctor`** signale le dernier plantage de la fenêtre de Gaea, sa cause connue et les fenêtres restées ouvertes.
+
+## 2.7 · Données autour du relevé et autres moteurs
 
 1. **Canopée.** Lire un modèle de hauteur de végétation, en tirer un masque de forêt et un fichier de points (position, hauteur). *Critère : couverture au-dessus de 2 m égale à celle du modèle à 2 points près.*
 2. **Alentours.** Accepter une seconde grille plus grande et plus grossière dans `to_blender`, raccordée à la tuile. *Critère : écart médian au raccord sous 5 m.*

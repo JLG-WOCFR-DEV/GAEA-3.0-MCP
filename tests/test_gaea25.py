@@ -12,7 +12,6 @@ import pytest
 from PIL import Image as PILImage
 from test_gaea24 import _build, _code, _hill, _png16
 
-from gaea_mcp import __version__
 from gaea_mcp.core import blender, manifest, scale
 from gaea_mcp.core import images as im
 from gaea_mcp.core.graph import edges, exports, node_kind
@@ -25,10 +24,6 @@ from gaea_mcp.tools import images as images_tool
 
 SIDE = 256
 WIDTH_M = 1024.0  # 4 m per pixel
-
-
-def test_version():
-    assert __version__ == "2.5.0"
 
 
 def _valley(holes: bool = False, meadow: bool = False) -> tuple[np.ndarray, np.ndarray]:

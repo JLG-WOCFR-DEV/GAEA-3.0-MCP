@@ -51,6 +51,7 @@ import psutil
 from ..config import Config, get_config, swarm_args
 from . import builddef as bd
 from .errors import GaeaError
+from .power import awake_time, keep_awake
 
 log = logging.getLogger("gaea_mcp.swarm")
 
@@ -107,6 +108,7 @@ class Job:
     created: float = 0.0
     started: float | None = None
     finished: float | None = None
+    slept_s: float = 0.0  # time the PC slept during the build: not counted in the limit
     exit_code: int | None = None
     pid: int | None = None
     outputs: list[str] = field(default_factory=list)
@@ -447,8 +449,8 @@ class JobManager:
 
     def wait(self, job: Job, timeout_s: float | None = None) -> Job:
         """Block until the job has ended (tests and the blocking ``run_build``)."""
-        end = time.time() + (timeout_s or job.timeout_s + 30)
-        while job.state in ACTIVE and time.time() < end:
+        end = awake_time() + (timeout_s or job.timeout_s + 30)
+        while job.state in ACTIVE and awake_time() < end:
             time.sleep(POLL_S / 2)
         return job
 
@@ -470,7 +472,8 @@ class JobManager:
             if job.state != "queued":
                 continue
             try:
-                self._run(job)
+                with keep_awake(self.cfg.keep_awake):
+                    self._run(job)
             except Exception as exc:  # noqa: BLE001 - a job must always end in a final state
                 log.exception("swarm job %s crashed", job.id)
                 job.state, job.message, job.finished = "failed", f"internal error: {exc!r}", time.time()
@@ -495,6 +498,7 @@ class JobManager:
         startup.wShowWindow = subprocess.SW_HIDE
         log.info("swarm job %s: %s", job.id, args)
         job.started = time.time()
+        awake = awake_time()
         job.state = "running"
         console = None
         if g3:  # Gaea 3 builds fine with redirected output: keep it in the build folder
@@ -519,7 +523,7 @@ class JobManager:
                 if job.cancel:
                     kill_tree(proc.pid)
                     break
-                if time.time() - job.started > job.timeout_s:
+                if awake_time() - awake > job.timeout_s:
                     timed_out = True
                     kill_tree(proc.pid)
                     break
@@ -531,6 +535,8 @@ class JobManager:
             if console is not None:
                 console.close()
         job.finished = time.time()
+        slept = job.finished - job.started - (awake_time() - awake)
+        job.slept_s = round(slept, 1) if slept > 2 else 0.0  # below: clock corrections
         job.exit_code = proc.returncode
         job.pid = None
         job.outputs = [str(p) for p in list_outputs(buildpath, job.started)]
@@ -581,6 +587,8 @@ class JobManager:
             )
         else:
             job.state, job.message = "done", f"{len(job.outputs)} files"
+        if job.slept_s:
+            job.message += f" (the PC slept {job.slept_s / 60:.0f} min during this build)"
         log.info(
             "swarm job %s: %s exit=%s %.1fs outputs=%d",
             job.id,

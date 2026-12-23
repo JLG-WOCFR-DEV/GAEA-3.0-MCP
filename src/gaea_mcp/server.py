@@ -26,6 +26,7 @@ from .config import (
     gaea_version,
     get_config,
 )
+from .core.crashes import crash_lines
 from .logging_setup import setup_logging, tail_log
 from .strict import make_strict
 from .tools import build as build_tool
@@ -161,11 +162,12 @@ def _doctor(cfg: Config) -> list[str]:
     ]
     failed = sum(1 for ok, _ in checks if not ok)
     guard = _version_guard(version) if cfg.gaea_found else []
+    crashes = crash_lines(cfg) if cfg.gaea_found else []
     if failed:
         head = f"doctor: FAIL ({failed} of {len(checks)} checks)"
     else:
         head = "doctor: WARN (Gaea version)" if guard[0].startswith("[WARN]") else "doctor: PASS"
-    return [head] + [f"[{'ok' if ok else 'FAIL'}] {text}" for ok, text in checks] + guard
+    return [head] + [f"[{'ok' if ok else 'FAIL'}] {text}" for ok, text in checks] + guard + crashes
 
 
 @mcp.tool(name="gaea", structured_output=False)
