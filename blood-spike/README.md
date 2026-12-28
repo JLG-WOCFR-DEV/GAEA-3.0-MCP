@@ -53,3 +53,10 @@ blood build gaea_mcp_blood.main -o ..\gaea-mcp-blood.exe
 | `.terrain` parse + summary + validate (`Glacier`, 57 nodes) | 17.262 ms | **0.905 ms** | 19x faster |
 | Heightmap PNG16 `2048x2048` (load + stats) | 193.298 ms | **140.847 ms** | 1.37x faster |
 | Heightmap PNG16 `2048x2048` (load + RAW16) | 86.041 ms | **48.141 ms** | 1.79x faster |
+
+## Credits and License
+
+- **GAEA-3.0-MCP (Gaea 3.0 port, v2.x evolution, and native Blood port)**: Jérôme Le Gousse ([JLG-WOCFR-DEV/GAEA-3.0-MCP](https://github.com/JLG-WOCFR-DEV/GAEA-3.0-MCP)).
+- **Original Gaea 2 MCP server (`v1.0.0`)**: Thilothaman Viswesvaran ([thiloth.studio@gmail.com](mailto:thiloth.studio@gmail.com)).
+- Licensed under the **MIT License** (see root [LICENSE](../LICENSE)).
+
