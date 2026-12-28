@@ -1,0 +1,264 @@
+{
+  "binary": {
+    "path": "C:\\Users\\WOCFR\\.t3\\worktrees\\serveur\\exp-blood-mcp-spike-64e1fd58d16db4f4\\blood-spike\\gaea-mcp-blood.exe",
+    "bytes": 3542016,
+    "mb": 3.378
+  },
+  "cold_start": {
+    "runs": 5,
+    "tools_count": 13,
+    "init_ms_median": 14.12,
+    "init_ms_all": [
+      10.51,
+      18.01,
+      14.12,
+      23.88,
+      9.27
+    ],
+    "init_plus_list_ms_median": 14.27,
+    "init_plus_list_ms_all": [
+      10.65,
+      18.16,
+      14.27,
+      24.05,
+      9.4
+    ],
+    "rss_mb_median": 7.51,
+    "rss_mb_all": [
+      7.51,
+      7.51,
+      7.51,
+      7.57,
+      7.51
+    ],
+    "private_mb_median": 2.86
+  },
+  "conformance": {
+    "terrain": {
+      "empty_terrain_g3": {
+        "nodes_match": true,
+        "wires_match": true,
+        "resolution_match": true,
+        "version_match": true,
+        "types_exact_match": true,
+        "exports_exact_match": true,
+        "explain_len_match": true,
+        "errors_match": true,
+        "blood_warnings": 1,
+        "python_warnings": 1
+      },
+      "hero_terrain": {
+        "nodes_match": true,
+        "wires_match": true,
+        "resolution_match": true,
+        "version_match": true,
+        "types_exact_match": true,
+        "exports_exact_match": true,
+        "explain_len_match": true,
+        "errors_match": true,
+        "blood_warnings": 0,
+        "python_warnings": 0
+      },
+      "glacier_complex": {
+        "nodes_match": true,
+        "wires_match": true,
+        "resolution_match": true,
+        "version_match": true,
+        "types_exact_match": true,
+        "exports_exact_match": true,
+        "explain_len_match": true,
+        "errors_match": true,
+        "blood_warnings": 6,
+        "python_warnings": 6
+      }
+    },
+    "heightmap_stats": {
+      "heightmap_1024": {
+        "all_within_tolerance": true,
+        "max_abs_diff": 0.0,
+        "diffs": {},
+        "blood_stats": {
+          "width": 1024,
+          "height": 1024,
+          "min": 0.0,
+          "max": 1.0,
+          "mean": 0.4964,
+          "range": 1.0,
+          "p1": 0.2357,
+          "p5": 0.2996,
+          "p25": 0.3813,
+          "p50": 0.4596,
+          "p75": 0.5908,
+          "p95": 0.8299,
+          "p99": 0.9475,
+          "at_zero_pct": 0.78,
+          "at_one_pct": 0.12,
+          "clipped_pct": 0.9,
+          "constant": false,
+          "relief_used_m": 2500.0,
+          "flat_pct": 0.7,
+          "mean_slope_deg": 41.3,
+          "p95_slope_deg": 59.8,
+          "max_slope_deg": 89.6
+        }
+      },
+      "heightmap_2048": {
+        "all_within_tolerance": true,
+        "max_abs_diff": 0.0,
+        "diffs": {},
+        "blood_stats": {
+          "width": 2048,
+          "height": 2048,
+          "min": 0.0,
+          "max": 1.0,
+          "mean": 0.498,
+          "range": 1.0,
+          "p1": 0.2455,
+          "p5": 0.3019,
+          "p25": 0.3821,
+          "p50": 0.4599,
+          "p75": 0.591,
+          "p95": 0.83,
+          "p99": 0.9476,
+          "at_zero_pct": 0.39,
+          "at_one_pct": 0.12,
+          "clipped_pct": 0.5,
+          "constant": false,
+          "relief_used_m": 2500.0,
+          "flat_pct": 0.4,
+          "mean_slope_deg": 41.3,
+          "p95_slope_deg": 59.7,
+          "max_slope_deg": 89.8
+        }
+      }
+    },
+    "heightmap_convert": {
+      "raw16_byte_exact": true,
+      "raw16_bytes": 2097152,
+      "tiff16_pixel_exact": true,
+      "tiff16_dtype": "uint16",
+      "tiff16_shape": [
+        1024,
+        1024
+      ],
+      "tiff16_bytes": 2097274
+    }
+  },
+  "stdio_calls": {
+    "inspect_summary_glacier_ms_median": 5.759,
+    "inspect_validate_glacier_ms_median": 6.19,
+    "heightmap_stats_1024_ms_median": 40.551,
+    "rss_after_calls_mb": 10.84,
+    "private_after_calls_mb": 4.71
+  },
+  "in_process": {
+    "terrains": [
+      {
+        "label": "empty_terrain_g3",
+        "bytes": 3773,
+        "nodes": 0,
+        "wires": 0,
+        "errors": 0,
+        "warnings": 1,
+        "parse_ms_median": 0.054,
+        "summary_ms_median": 0.001,
+        "validate_ms_median": 0.225,
+        "total_ms_median": 0.281
+      },
+      {
+        "label": "hero_terrain",
+        "bytes": 110447,
+        "nodes": 36,
+        "wires": 54,
+        "errors": 0,
+        "warnings": 0,
+        "parse_ms_median": 0.17,
+        "summary_ms_median": 0.037,
+        "validate_ms_median": 0.461,
+        "total_ms_median": 0.662
+      },
+      {
+        "label": "glacier_complex",
+        "bytes": 152114,
+        "nodes": 57,
+        "wires": 79,
+        "errors": 0,
+        "warnings": 6,
+        "parse_ms_median": 0.257,
+        "summary_ms_median": 0.062,
+        "validate_ms_median": 0.595,
+        "total_ms_median": 0.905
+      }
+    ],
+    "images": [
+      {
+        "label": "heightmap_1024",
+        "bytes": 1585274,
+        "load_png16_ms_median": 11.726,
+        "stats_ms_median": 28.282,
+        "load_plus_stats_ms_median": 40.669,
+        "write_raw16_ms_median": 3.627,
+        "load_plus_raw16_ms_median": 16.116,
+        "write_tiff16_ms_median": 4.068,
+        "stats": {
+          "width": 1024,
+          "height": 1024,
+          "min": 0.0,
+          "max": 1.0,
+          "mean": 0.4964,
+          "range": 1.0,
+          "p1": 0.2357,
+          "p5": 0.2996,
+          "p25": 0.3813,
+          "p50": 0.4596,
+          "p75": 0.5908,
+          "p95": 0.8299,
+          "p99": 0.9475,
+          "at_zero_pct": 0.78,
+          "at_one_pct": 0.12,
+          "clipped_pct": 0.9,
+          "constant": false,
+          "relief_used_m": 2500.0,
+          "flat_pct": 0.7,
+          "mean_slope_deg": 41.3,
+          "p95_slope_deg": 59.8,
+          "max_slope_deg": 89.6
+        }
+      },
+      {
+        "label": "heightmap_2048",
+        "bytes": 4877931,
+        "load_png16_ms_median": 37.691,
+        "stats_ms_median": 103.332,
+        "load_plus_stats_ms_median": 140.847,
+        "write_raw16_ms_median": 9.28,
+        "load_plus_raw16_ms_median": 48.141,
+        "write_tiff16_ms_median": 9.514,
+        "stats": {
+          "width": 2048,
+          "height": 2048,
+          "min": 0.0,
+          "max": 1.0,
+          "mean": 0.498,
+          "range": 1.0,
+          "p1": 0.2455,
+          "p5": 0.3019,
+          "p25": 0.3821,
+          "p50": 0.4599,
+          "p75": 0.591,
+          "p95": 0.83,
+          "p99": 0.9476,
+          "at_zero_pct": 0.39,
+          "at_one_pct": 0.12,
+          "clipped_pct": 0.5,
+          "constant": false,
+          "relief_used_m": 2500.0,
+          "flat_pct": 0.4,
+          "mean_slope_deg": 41.3,
+          "p95_slope_deg": 59.7,
+          "max_slope_deg": 89.8
+        }
+      }
+    ]
+  }
+}

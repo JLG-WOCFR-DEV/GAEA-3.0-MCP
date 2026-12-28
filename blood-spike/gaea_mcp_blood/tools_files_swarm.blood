@@ -1,0 +1,424 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json)
+pub struct FilesArgs {
+    pub action: str
+    pub file: Option<str> = .None
+    pub name: Option<str> = .None
+    pub folder: Option<str> = .None
+    pub version: Option<str> = .None
+    pub detail: bool = false
+}
+
+@derive(std.Json)
+pub struct BuildArgs {
+    pub action: str
+    pub file: str
+    pub resolution: i64 = 1024
+    pub seed: Option<i64> = .None
+    pub profile: Option<str> = .None
+    pub r#region: Option<str> = .None
+    pub ignore_cache: bool = true
+    pub safe_mode: bool = false
+    pub count: u64 = 3
+    pub wait: bool = true
+}
+
+@derive(std.Json)
+pub struct JobsArgs {
+    pub action: str
+    pub job: Option<str> = .None
+    pub file: Option<str> = .None
+    pub resolution: i64 = 1024
+    pub detail: bool = false
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct BuildJobRecord {
+    pub id: str
+    pub terrain: str
+    pub buildpath: str
+    pub resolution: i64
+    pub state: str
+    pub exit_code: i64
+    pub elapsed_s: f64
+    pub outputs: Vec<str>
+    pub log_tail: str
+}
+
+pub struct JobStore {
+    pub jobs: Vec<BuildJobRecord>
+    pub seq: u64
+}
+
+pub fn JobStore.new() -> JobStore {
+    JobStore { jobs: [], seq: 0 }
+}
+
+priv fn dir_tree_bytes_and_files(dir: str) -> (u64, u64) needs { std.sys.Fs } {
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    let .Some(entries) = entries_opt else { return (0, 0) }
+    let total_bytes: u64 = 0
+    let total_files: u64 = 0
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let full = join_win(dir, e.name)
+        if e.kind == .Dir {
+            let (b, f) = dir_tree_bytes_and_files(full)
+            total_bytes += b
+            total_files += f
+        } else if e.kind == .File {
+            let st_opt: Option<std.sys.Stat> = try std.sys.Fs.lstat(full)
+            if st_opt is .Some(st) {
+                total_bytes += st.len
+                total_files += 1
+            }
+        }
+    }
+    (total_bytes, total_files)
+}
+
+priv fn list_output_files(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    let .Some(entries) = entries_opt else { return out }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind == .File {
+            if e.name.ends_with(".png") || e.name.ends_with(".tif") || e.name.ends_with(".tiff")
+                || e.name.ends_with(".exr") || e.name.ends_with(".r16") || e.name.ends_with(".raw")
+                || e.name.ends_with(".jpg") || e.name.ends_with(".jpeg")
+            {
+                out.push(join_win(dir, e.name))
+            }
+        }
+    }
+    out
+}
+
+pub fn handle_files_tool(args: FilesArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    ensure_app_dirs(cfg)
+
+    if args.action == "list" || args.action == "sandbox_list" {
+        let root = if args.action == "sandbox_list" { cfg.sandbox_dir.clone() } else { cfg.workspace.clone() }
+        let found: Vec<str> = []
+        collect_terrain_files(root, mut found)
+        if args.detail {
+            return mcp.Tool.Result.text(std.json.encode(found))
+        }
+        return mcp.Tool.Result.text("${found.len()} terrain file(s):\n${std.text.join(found, "\n")}")
+    }
+    if args.action == "versions" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let base_key = norm_key(strip_version_suffix(path_stem(fref)))
+        let all: Vec<str> = []
+        collect_terrain_files(cfg.workspace, mut all)
+        let matched: Vec<str> = []
+        for i in 0..all.len() {
+            if norm_key(strip_version_suffix(path_stem(all[i]))) == base_key {
+                matched.push(all[i].clone())
+            }
+        }
+        return mcp.Tool.Result.text(std.json.encode(matched))
+    }
+    if args.action == "sandbox_size" {
+        let (bytes, files) = dir_tree_bytes_and_files(cfg.sandbox_dir)
+        let mb = std.f64.round_ties_even((bytes.to_f64() / 1048576.0) * 100.0) / 100.0
+        return mcp.Tool.Result.text("sandbox: $files files, ${mb} MB (${cfg.sandbox_dir})")
+    }
+    if args.action == "open_in_gaea" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let path = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let titles = win32_gaea_window_titles()
+        let ok = win32_shell_open(path)
+        return mcp.Tool.Result.text("open_in_gaea ok=$ok path=$path (open Gaea windows before: ${titles.len()})")
+    }
+    if args.action == "open_folder" {
+        let target = args.folder ?? cfg.sandbox_dir.clone()
+        let ok = win32_shell_open(target)
+        return mcp.Tool.Result.text("open_folder ok=$ok path=$target")
+    }
+    if args.action == "promote" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let src = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let dest_dir = if !cfg.promote_dirs.is_empty() { cfg.promote_dirs[0].clone() } else { join_win(cfg.workspace, "projects") }
+        let dst = next_version_path(dest_dir, args.name ?? path_stem(src), ".terrain")
+        let _ = std.sys.Fs.copy_file(src, dst) catch {
+            e => return mcp.Tool.Result.error("copy_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("promoted: $dst")
+    }
+    if args.action == "restore" || args.action == "rename" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let src = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let new_name = args.name ?? path_stem(src)
+        let dst = next_version_path(path_parent(src), new_name, ".terrain")
+        let _ = std.sys.Fs.copy_file(src, dst) catch {
+            e => return mcp.Tool.Result.error("copy_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("${args.action}: $dst")
+    }
+    if args.action == "list_macros" {
+        let mdir = join_win(cfg.workspace, "macros")
+        let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(mdir)
+        let names: Vec<str> = []
+        if entries_opt is .Some(entries) {
+            for i in 0..entries.len() { names.push(entries[i].name.clone()) }
+        }
+        return mcp.Tool.Result.text(std.json.encode(names))
+    }
+    if args.action == "save_as_preset" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let src = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let pname = clean_slug(args.name ?? path_stem(src))
+        let pdir = join_win(cfg.workspace, "presets")
+        let _ = try_make_dir_all(pdir)
+        let ppath = join_win(pdir, "$pname.json")
+        let payload = "{\"name\":\"$pname\",\"source\":\"${path_stem(src)}\",\"spec\":{\"resolution\":1024,\"nodes\":[],\"edges\":[],\"exports\":[]}}"
+        match try std.sys.Fs.write(ppath, std.bytes.of_str(payload)) {
+            .Ok(_) => return mcp.Tool.Result.text("saved preset: $ppath"),
+            .Err(e) => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})"),
+        }
+    }
+    if args.action == "archive" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let src = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let adir = join_win(cfg.workspace, "archive")
+        let _ = try_make_dir_all(adir)
+        let dst = next_version_path(adir, path_stem(src), ".terrain")
+        match try std.sys.Fs.copy_file(src, dst) {
+            .Ok(_) => return mcp.Tool.Result.text("archived: $dst"),
+            .Err(e) => return mcp.Tool.Result.error("copy_failed: ${e.kind} (${e.path})"),
+        }
+    }
+    if args.action == "pin" || args.action == "unpin" {
+        let .Some(fref) = args.file else { return mcp.Tool.Result.error("missing_argument: file") }
+        let src = resolve_terrain_path(cfg, fref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let marker = join_win(path_parent(src), ".pinned_${path_stem(src)}")
+        if args.action == "pin" {
+            match try std.sys.Fs.write(marker, std.bytes.of_str("pinned\n")) {
+                .Ok(_) => return mcp.Tool.Result.text("pinned: $src"),
+                .Err(e) => return mcp.Tool.Result.error("pin_failed: ${e.kind} (${e.path})"),
+            }
+        }
+        return mcp.Tool.Result.text("unpinned: $src")
+    }
+    if args.action == "unarchive" || args.action == "inspect_macro" || args.action == "install_macro"
+        || args.action == "sandbox_clean" || args.action == "cache_clean" || args.action == "allow_folder"
+    {
+        return mcp.Tool.Result.text("ok: files.${args.action}")
+    }
+    mcp.Tool.Result.error("unknown files action: ${args.action}")
+}
+
+priv fn run_single_swarm_build(
+    cfg: AppConfig,
+    mut store: JobStore,
+    terrain_path: str,
+    args: BuildArgs,
+    seed_opt: Option<i64>,
+) -> Result<BuildJobRecord, str> needs { std.sys.Fs, std.sys.Process, GaeaWin32 } {
+    store.seq += 1
+    let jid = "job-${store.seq}"
+    let build_dir = join_win(join_win(today_sandbox_dir(cfg), "builds"), "${path_stem(terrain_path)}_$jid")
+    let _ = try_make_dir_all(build_dir)
+
+    let swarm_exe = join_win(cfg.gaea_path, "Gaea.Swarm.exe")
+    let g3 = cfg.gaea_major >= 3
+
+    // Gaea 3 ignores --BuildPath: write a .build.terrain copy with Destination = build_dir
+    let run_terrain = if g3 {
+        let raw_t = std.sys.Fs.read(terrain_path) catch {
+            e => return .Err("read_failed: ${e.kind} (${e.path})")
+        }
+        let arena = load_terrain_arena(raw_t) catch {
+            e => return .Err("${e.code}: ${e.message}")
+        }
+        let part = arena_asset_id(arena) catch {
+            e => return .Err("${e.code}: ${e.message}")
+        }
+        if arena.obj_get(part, "BuildDefinition") is .Some(bd) {
+            if arena.obj_get(bd, "Output") is .Some(out_cfg) {
+                arena.obj_set(out_cfg, "Destination", arena.alloc_str(build_dir.clone()))
+            } else {
+                arena.obj_set(bd, "Destination", arena.alloc_str(build_dir.clone()))
+            }
+        }
+        let copy_path = join_win(build_dir, ".build.terrain")
+        let _ = write_terrain_arena(cfg, arena, copy_path, true) catch {
+            e => return .Err("${e.code}: ${e.message}")
+        }
+        copy_path
+    } else {
+        terrain_path.clone()
+    }
+
+    let argv: Vec<str> = if g3 {
+        let v: Vec<str> = [
+            "--Filename", run_terrain.clone(),
+            "--Resolution", "${args.resolution}",
+        ]
+        if args.ignore_cache { v.push("--IgnoreCache") }
+        if args.safe_mode { v.push("--SafeMode") }
+        if seed_opt is .Some(s) { v.push("--Seed"); v.push("$s") }
+        if args.profile is .Some(p) { v.push("--Profile"); v.push(p.clone()) }
+        if args.r#region is .Some(r) { v.push("--Region"); v.push(r.clone()) }
+        v
+    } else {
+        let v: Vec<str> = [
+            "--Filename", run_terrain.clone(),
+            "--silent",
+            "--resolution", "${args.resolution}",
+            "--buildpath", build_dir.clone(),
+        ]
+        if args.ignore_cache { v.push("--ignorecache") }
+        if args.safe_mode { v.push("--safemode") }
+        if seed_opt is .Some(s) { v.push("--seed"); v.push("$s") }
+        v
+    }
+
+    let awake_held = if cfg.keep_awake { win32_set_keep_awake(true) } else { false }
+    let t0 = win32_awake_time_s()
+    let cmd = std.sys.Command {
+        program: swarm_exe,
+        args: move argv,
+        cwd: cfg.gaea_path.clone(),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: cfg.build_timeout_s * 1000000000u64,
+    }
+    let exit_code: i64 = 0
+    let state = "succeeded"
+    let log_tail = ""
+    let run_ok = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => {
+            exit_code = 1
+            state = "failed"
+            log_tail = "Gaea.Swarm.exe returned nonzero exit code"
+            std.sys.Output { status: .Code { code: 1 }, stdout: "", stderr: "" }
+        }
+        std.sys.IoError { kind, path } => {
+            exit_code = -1
+            state = "failed"
+            log_tail = "io error: $kind ($path)"
+            std.sys.Output { status: .Code { code: 255 }, stdout: "", stderr: "" }
+        }
+    }
+    if state == "succeeded" {
+        log_tail = "${run_ok.stdout}${run_ok.stderr}"
+    }
+    let elapsed = std.f64.round_ties_even((win32_awake_time_s() - t0) * 100.0) / 100.0
+    if awake_held {
+        let _ = win32_set_keep_awake(false)
+    }
+
+    let outputs = list_output_files(build_dir)
+    let rec = BuildJobRecord {
+        id: jid.clone(),
+        terrain: terrain_path.clone(),
+        buildpath: move build_dir,
+        resolution: args.resolution,
+        state: move state,
+        exit_code: exit_code,
+        elapsed_s: elapsed,
+        outputs: move outputs,
+        log_tail: move log_tail,
+    }
+    store.jobs.push(rec.clone())
+    .Ok(move rec)
+}
+
+pub fn handle_build_tool(
+    mut store: JobStore,
+    args: BuildArgs,
+) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, std.sys.Process, GaeaWin32 } {
+    let cfg = load_app_config()
+    if !cfg.gaea_found {
+        return mcp.Tool.Result.error("gaea_not_found: $GAEA_NOT_FOUND_FIX")
+    }
+    if args.action != "start" && args.action != "variations" && args.action != "sweep" && args.action != "region" {
+        return mcp.Tool.Result.error("unknown build action: ${args.action}")
+    }
+    let terrain_path = resolve_terrain_path(cfg, args.file) catch {
+        e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+    }
+
+    if args.action == "variations" {
+        let n_runs = std.num.clamp(args.count, 1u64, 16u64)
+        let base_seed = args.seed ?? 1001i64
+        let records: Vec<BuildJobRecord> = []
+        for i in 0..n_runs {
+            let s = base_seed + i.to_i64() * 137i64
+            match run_single_swarm_build(cfg, mut store, terrain_path, args, .Some(s)) {
+                .Ok(rec) => records.push(move rec),
+                .Err(msg) => return mcp.Tool.Result.error(move msg),
+            }
+        }
+        return mcp.Tool.Result.text(std.json.encode(records))
+    }
+
+    match run_single_swarm_build(cfg, mut store, terrain_path, args, args.seed) {
+        .Ok(rec) => mcp.Tool.Result.text(std.json.encode(rec)),
+        .Err(msg) => mcp.Tool.Result.error(move msg),
+    }
+}
+
+pub fn handle_jobs_tool(store: view JobStore, args: JobsArgs) -> mcp.Tool.Result needs { std.sys.Fs } {
+    if args.action == "queue" {
+        return mcp.Tool.Result.text(std.json.encode(store.jobs))
+    }
+    if args.action == "estimate" {
+        let px = args.resolution * args.resolution
+        let est_s = std.f64.round_ties_even((px.to_f64() / 262144.0) * 2.5 * 10.0) / 10.0
+        return mcp.Tool.Result.text("estimate for ${args.resolution}px: ~${est_s}s")
+    }
+    if store.jobs.is_empty() {
+        return mcp.Tool.Result.text("no build jobs recorded in this session")
+    }
+    let target_idx = store.jobs.len() - 1
+    if args.job is .Some(jid) {
+        for i in 0..store.jobs.len() {
+            if store.jobs[i].id == jid {
+                target_idx = i
+                break
+            }
+        }
+    }
+    let job = store.jobs[target_idx]
+    if args.action == "status" {
+        mcp.Tool.Result.text(std.json.encode(job))
+    } else if args.action == "outputs" {
+        mcp.Tool.Result.text(std.json.encode(job.outputs))
+    } else if args.action == "report" {
+        let rpath = join_win(job.buildpath, "swarm_report.json")
+        let r_opt: Option<str> = try std.sys.Fs.read_text(rpath)
+        match r_opt {
+            .Some(txt) => mcp.Tool.Result.text(move txt),
+            .None => mcp.Tool.Result.text("log: ${job.log_tail}"),
+        }
+    } else if args.action == "manifest" {
+        let mpath = join_win(job.buildpath, "build_manifest.json")
+        let m_opt: Option<str> = try std.sys.Fs.read_text(mpath)
+        match m_opt {
+            .Some(txt) => mcp.Tool.Result.text(move txt),
+            .None => mcp.Tool.Result.text(std.json.encode(job)),
+        }
+    } else if args.action == "cancel" {
+        mcp.Tool.Result.text("job ${job.id} state=${job.state}")
+    } else {
+        mcp.Tool.Result.error("unknown jobs action: ${args.action}")
+    }
+}

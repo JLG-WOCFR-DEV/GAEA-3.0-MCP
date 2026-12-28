@@ -1,0 +1,262 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct ExrError {
+    pub code: str
+    pub message: str
+}
+
+pub struct ExrImage {
+    pub width: u64
+    pub height: u64
+    pub channels: u64
+    pub channel_names: Vec<str>
+    // Row-major interleaved f32: length = width * height * channels
+    pub pixels: Vec<f32>
+}
+
+priv struct ExrChannel {
+    name: str
+    pixel_type: i32 // 0=UINT, 1=HALF, 2=FLOAT
+    item_size: u64
+}
+
+priv fn exr_i32(b: [u8], off: u64) -> i32 {
+    (b[off].to_u32()
+        | (b[off + 1].to_u32() << 8)
+        | (b[off + 2].to_u32() << 16)
+        | (b[off + 3].to_u32() << 24))
+        .to_i32()
+}
+
+priv fn exr_u32(b: [u8], off: u64) -> u32 {
+    b[off].to_u32()
+        | (b[off + 1].to_u32() << 8)
+        | (b[off + 2].to_u32() << 16)
+        | (b[off + 3].to_u32() << 24)
+}
+
+priv fn exr_u64(b: [u8], off: u64) -> u64 {
+    exr_u32(b, off).to_u64() | (exr_u32(b, off + 4).to_u64() << 32)
+}
+
+// IEEE 754 binary16 (half float) -> f32
+priv fn f16_bits_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15).to_u32()) << 31
+    let exp = ((h >> 10) & 31u16).to_u32()
+    let mant = (h & 1023u16).to_u32()
+    let bits: u32 = if exp == 0 {
+        if mant == 0 {
+            sign
+        } else {
+            // Subnormal half -> normalize
+            let e: u32 = 127 - 14
+            let m = mant
+            while (m & 1024u32) == 0 {
+                m = m << 1
+                e -= 1
+            }
+            sign | (e << 23) | ((m & 1023u32) << 13)
+        }
+    } else if exp == 31 {
+        sign | (255u32 << 23) | (mant << 13)
+    } else {
+        sign | ((exp + (127 - 15)) << 23) | (mant << 13)
+    }
+    std.f32.from_bits(bits)
+}
+
+priv fn find_nul(b: [u8], from: u64) -> u64 fails { ExrError } {
+    let i = from
+    while i < b.len() {
+        if b[i] == 0 {
+            return i
+        }
+        i += 1
+    }
+    fail ExrError { code: "bad_exr", message: "Unterminated string in EXR header" }
+}
+
+priv fn slice_ascii(b: [u8], a: u64, z: u64) -> str {
+    let v = Vec.with_capacity<u8>(z - a)
+    for i in a..z { v.push(b[i]) }
+    std.text.from_utf8(v) ?? ""
+}
+
+@overflow(wrap)
+priv fn exr_pred_step(prev: u8, cur: u8) -> u8 {
+    prev + cur - 128u8
+}
+
+// Read scanline OpenEXR (None, ZIPS=2, ZIP16=3), matching imaging.py:read_exr
+pub fn decode_exr(raw: [u8]) -> ExrImage fails { ExrError } {
+    if raw.len() < 16 || exr_i32(raw, 0) != 20000630 {
+        fail ExrError { code: "bad_exr", message: "Not an OpenEXR file" }
+    }
+    let flags = exr_i32(raw, 4)
+    if (flags & 0x1E00) != 0 {
+        fail ExrError { code: "unsupported_exr", message: "Tiled, deep, or multi-part EXR is not supported" }
+    }
+
+    let pos: u64 = 8
+    let channels_start: u64 = 0
+    let channels_end: u64 = 0
+    let have_channels = false
+    let compression: u8 = 255
+    let x0: i32 = 0
+    let y0: i32 = 0
+    let x1: i32 = -1
+    let y1: i32 = -1
+    let have_dw = false
+
+    while pos < raw.len() && raw[pos] != 0 {
+        let name_end = find_nul(raw, pos)?
+        let attr_name = slice_ascii(raw, pos, name_end)
+        pos = name_end + 1
+        let type_end = find_nul(raw, pos)?
+        pos = type_end + 1
+        if pos + 4 > raw.len() {
+            fail ExrError { code: "bad_exr", message: "Truncated attribute size" }
+        }
+        let sz = exr_i32(raw, pos).to_u64()
+        pos += 4
+        if pos + sz > raw.len() {
+            fail ExrError { code: "bad_exr", message: "Truncated attribute payload" }
+        }
+        if attr_name == "channels" {
+            channels_start = pos
+            channels_end = pos + sz
+            have_channels = true
+        } else if attr_name == "compression" && sz >= 1 {
+            compression = raw[pos]
+        } else if attr_name == "dataWindow" && sz >= 16 {
+            x0 = exr_i32(raw, pos)
+            y0 = exr_i32(raw, pos + 4)
+            x1 = exr_i32(raw, pos + 8)
+            y1 = exr_i32(raw, pos + 12)
+            have_dw = true
+        }
+        pos += sz
+    }
+    pos += 1 // skip header terminator 0
+
+    if !have_channels || !have_dw || x1 < x0 || y1 < y0 {
+        fail ExrError { code: "bad_exr", message: "Missing channels or dataWindow" }
+    }
+    if compression != 0 && compression != 2 && compression != 3 {
+        fail ExrError { code: "unsupported_exr", message: "EXR compression $compression is not supported" }
+    }
+
+    // Parse channel list
+    let chs: Vec<ExrChannel> = []
+    let at = channels_start
+    while at < channels_end && raw[at] != 0 {
+        let ce = find_nul(raw, at)?
+        let cname = slice_ascii(raw, at, ce)
+        if ce + 17 > channels_end {
+            fail ExrError { code: "bad_exr", message: "Truncated channel entry" }
+        }
+        let ptype = exr_i32(raw, ce + 1)
+        let xstep = exr_i32(raw, ce + 9)
+        let ystep = exr_i32(raw, ce + 13)
+        if xstep != 1 || ystep != 1 || (ptype != 0 && ptype != 1 && ptype != 2) {
+            fail ExrError { code: "unsupported_exr", message: "Sub-sampled or unknown EXR channel type" }
+        }
+        let isz: u64 = if ptype == 1 { 2 } else { 4 }
+        chs.push(ExrChannel { name: move cname, pixel_type: ptype, item_size: isz })
+        at = ce + 17
+    }
+    if chs.is_empty() {
+        fail ExrError { code: "bad_exr", message: "EXR has no channels" }
+    }
+
+    let width = (x1 - x0 + 1).to_u64()
+    let height = (y1 - y0 + 1).to_u64()
+    let lines_per_block: u64 = if compression == 3 { 16 } else { 1 }
+    let num_blocks = (height + lines_per_block - 1) / lines_per_block
+    if pos + num_blocks * 8 > raw.len() {
+        fail ExrError { code: "bad_exr", message: "Truncated EXR offset table" }
+    }
+
+    let nch = chs.len()
+    let row_bytes: u64 = 0
+    for c in 0..nch { row_bytes += chs[c].item_size * width }
+    let out = Vec.filled<f32>(width * height * nch, 0.0f32)
+
+    for bi in 0..num_blocks {
+        let off = exr_u64(raw, pos + bi * 8)
+        if off + 8 > raw.len() {
+            fail ExrError { code: "bad_exr", message: "EXR block offset out of bounds" }
+        }
+        let y = exr_i32(raw, off)
+        let csize = exr_i32(raw, off + 4).to_u64()
+        let dstart = off + 8
+        if dstart + csize > raw.len() {
+            fail ExrError { code: "bad_exr", message: "EXR block data truncated" }
+        }
+        let rel_y = (y - y0).to_u64()
+        let rows = if rel_y + lines_per_block > height { height - rel_y } else { lines_per_block }
+        let expected = rows * row_bytes
+
+        let block_data = if compression != 0 && csize < expected {
+            let opts = std.compress.deflate.Options { max_out: expected + 64, max_blocks: 1000000 }
+            let flat = match try std.compress.deflate.inflate_zlib(raw[dstart..(dstart + csize)], opts) {
+                .Ok(v) => v,
+                .Err(_) => fail ExrError { code: "bad_exr", message: "EXR zlib inflate failed" },
+            }
+            if flat.len() < expected {
+                fail ExrError { code: "bad_exr", message: "EXR inflated block shorter than expected" }
+            }
+            // Predictor undo: flat[i] = flat[i-1] + flat[i] - 128
+            for i in 1..flat.len() {
+                flat[i] = exr_pred_step(flat[i - 1], flat[i])
+            }
+            // De-interleave halves: mixed[2*i] = flat[i], mixed[2*i+1] = flat[half + i]
+            let half = (flat.len() + 1) / 2
+            let mixed = Vec.filled<u8>(flat.len(), 0)
+            for i in 0..half {
+                mixed[i * 2] = flat[i]
+                if half + i < flat.len() {
+                    mixed[i * 2 + 1] = flat[half + i]
+                }
+            }
+            mixed
+        } else {
+            let cp = Vec.with_capacity<u8>(csize)
+            for i in 0..csize { cp.push(raw[dstart + i]) }
+            cp
+        }
+
+        let cursor: u64 = 0
+        for r in 0..rows {
+            let gy = rel_y + r
+            for c in 0..nch {
+                let ptype = chs[c].pixel_type
+                let isz = chs[c].item_size
+                for x in 0..width {
+                    let v: f32 = if ptype == 2 {
+                        std.f32.from_bits(exr_u32(block_data, cursor))
+                    } else if ptype == 1 {
+                        let hbits = block_data[cursor].to_u16() | (block_data[cursor + 1].to_u16() << 8)
+                        f16_bits_to_f32(hbits)
+                    } else {
+                        exr_u32(block_data, cursor).to_f32()
+                    }
+                    out[(gy * width + x) * nch + c] = v
+                    cursor += isz
+                }
+            }
+        }
+    }
+
+    let names = Vec.with_capacity<str>(nch)
+    for c in 0..nch { names.push(chs[c].name.clone()) }
+
+    ExrImage {
+        width: width,
+        height: height,
+        channels: nch,
+        channel_names: move names,
+        pixels: move out,
+    }
+}

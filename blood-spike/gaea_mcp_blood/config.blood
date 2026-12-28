@@ -1,0 +1,291 @@
+namespace gaea_mcp_blood
+
+pub const SERVER_VERSION: str = "2.6.0-blood"
+pub const SUPPORTED_GAEA_VERSION: str = "3.0.0.3000"
+pub const GAEA_NOT_FOUND_FIX: str = "add GAEA_PATH to the MCP config env, pointing to the folder containing Gaea.Swarm.exe"
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct AppConfig {
+    pub home: str
+    pub gaea_path: str
+    pub gaea_source: str
+    pub workspace: str
+    pub sandbox_dir: str
+    pub promote_dirs: Vec<str>
+    pub log_dir: str
+    pub data_dir: str
+    pub gaea_found: bool
+    pub gaea_version: str
+    pub gaea_major: u64
+    pub sandbox_retention_days: u64 = 14
+    pub sandbox_max_gb: f64 = 10.0
+    pub max_concurrent_builds: u64 = 1
+    pub build_timeout_s: u64 = 1200
+    pub keep_awake: bool = true
+    pub draft_resolution: u64 = 1024
+    pub preview_size: u64 = 512
+    pub swarm_help_timeout_s: f64 = 4.0
+    pub log_level: str = "INFO"
+}
+
+priv fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") {
+        t[1..(t.len() - 1)].clone()
+    } else {
+        t
+    }
+}
+
+priv fn join_win(base: str, child: str) -> str {
+    if base.ends_with("\\") || base.ends_with("/") {
+        "$base$child"
+    } else {
+        "$base\\$child"
+    }
+}
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.exists(path) {
+        .Ok(b) => b,
+        .Err(_) => false,
+    }
+}
+
+priv fn is_gaea_dir(folder: str) -> bool needs { std.sys.Fs } {
+    file_exists(join_win(folder, "Gaea.Swarm.exe"))
+}
+
+priv fn env_nonempty(name: str) -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var(name) {
+        .Some(v) => {
+            let clean = strip_quotes(v)
+            if clean.is_empty() { .None } else { .Some(move clean) }
+        },
+        .None => .None,
+    }
+}
+
+priv fn read_config_toml(home: str) -> Option<toml.Value> needs { std.sys.Fs } {
+    let path = join_win(home, "config.toml")
+    let text_opt: Option<str> = try std.sys.Fs.read_text(path)
+    let .Some(text) = text_opt else { return .None }
+    match try toml.parse(text) {
+        .Ok(v) => .Some(move v),
+        .Err(_) => .None,
+    }
+}
+
+priv fn detect_gaea_version(gaea_path: str) -> str needs { std.sys.Fs, GaeaWin32 } {
+    let swarm = join_win(gaea_path, "Gaea.Swarm.exe")
+    if file_exists(swarm) {
+        let ver = win32_exe_version(swarm)
+        if !ver.is_empty() {
+            return ver
+        }
+    }
+    let wn = join_win(gaea_path, "whatsnew.md")
+    let wn_res: Option<str> = try std.sys.Fs.read_text(wn)
+    if wn_res is .Some(text) {
+        let lines = text.lines()
+        if !lines.is_empty() {
+            let first = lines[0].trim()
+            if first.contains("Gaea ") {
+                let f_res = try first.find("Gaea ")
+                if f_res is .Ok(idx) {
+                    return first[(idx + 5)..first.len()].trim()
+                }
+            }
+        }
+    }
+    "unknown"
+}
+
+priv fn detect_gaea_major(gaea_path: str, version: str) -> u64 needs { std.sys.Fs } {
+    let parts = version.split(".")
+    if !parts.is_empty() {
+        let p_res: Option<u64> = try std.num.parse_u64(parts[0])
+        if p_res is .Some(m) {
+            if m >= 2 {
+                return m
+            }
+        }
+    }
+    if file_exists(join_win(gaea_path, "Resources\\Documentation\\Help.json")) {
+        3
+    } else {
+        2
+    }
+}
+
+pub fn load_app_config() -> AppConfig needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let home = match env_nonempty("GAEA_MCP_HOME") {
+        .Some(h) => move h,
+        .None => match win32_documents_dir() {
+            .Some(docs) => join_win(docs, "gaea-mcp"),
+            .None => {
+                let prof = env_nonempty("USERPROFILE") ?? "."
+                join_win(join_win(prof, "Documents"), "gaea-mcp")
+            },
+        },
+    }
+
+    let cfg_toml = read_config_toml(home)
+
+    // Find Gaea install: env -> config.toml -> registry -> default Program Files
+    let gaea_path = ""
+    let gaea_source = "not found"
+    if env_nonempty("GAEA_PATH") is .Some(p) {
+        gaea_path = move p
+        gaea_source = "env"
+    } else if env_nonempty("GAEA_MCP_GAEA_PATH") is .Some(p) {
+        gaea_path = move p
+        gaea_source = "env"
+    } else if cfg_toml is .Some(tv) {
+        if tv.get_str("gaea_path") is .Some(p) {
+            let clean = strip_quotes(p)
+            if !clean.is_empty() {
+                gaea_path = move clean
+                gaea_source = "config"
+            }
+        }
+    }
+
+    if gaea_source == "not found" {
+        let reg_dirs = win32_registry_gaea_folders()
+        for i in 0..reg_dirs.len() {
+            if is_gaea_dir(reg_dirs[i]) {
+                gaea_path = reg_dirs[i].clone()
+                gaea_source = "registry"
+                break
+            }
+        }
+    }
+    if gaea_source == "not found" {
+        let pf = env_nonempty("ProgramFiles") ?? "C:\\Program Files"
+        let c3 = join_win(pf, "QuadSpinner\\Gaea 3")
+        let c2 = join_win(pf, "QuadSpinner\\Gaea 2")
+        if is_gaea_dir(c3) {
+            gaea_path = move c3
+            gaea_source = "default"
+        } else if is_gaea_dir(c2) {
+            gaea_path = move c2
+            gaea_source = "default"
+        } else {
+            gaea_path = join_win(home, "gaea-not-found")
+        }
+    }
+
+    let workspace = env_nonempty("GAEA_MCP_WORKSPACE") ?? join_win(home, "workspace")
+    let sandbox_dir = env_nonempty("GAEA_MCP_SANDBOX_DIR") ?? join_win(workspace, "sandbox")
+    let log_dir = env_nonempty("GAEA_MCP_LOG_DIR") ?? join_win(home, "logs")
+    let data_dir = env_nonempty("GAEA_MCP_DATA_DIR") ?? join_win(home, "data")
+    let promote_dirs: Vec<str> = [join_win(workspace, "projects")]
+
+    let found = is_gaea_dir(gaea_path)
+    let version = if found { detect_gaea_version(gaea_path) } else { "unknown" }
+    let major = if found { detect_gaea_major(gaea_path, version) } else { 3 }
+
+    AppConfig {
+        home: move home,
+        gaea_path: move gaea_path,
+        gaea_source: move gaea_source,
+        workspace: move workspace,
+        sandbox_dir: move sandbox_dir,
+        promote_dirs: move promote_dirs,
+        log_dir: move log_dir,
+        data_dir: move data_dir,
+        gaea_found: found,
+        gaea_version: move version,
+        gaea_major: major,
+    }
+}
+
+priv fn swarm_help_check(cfg: view AppConfig) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let exe = join_win(cfg.gaea_path, "Gaea.Swarm.exe")
+    if !file_exists(exe) {
+        return (false, "Gaea.Swarm.exe not found")
+    }
+    let arg = if cfg.gaea_major >= 3 { "--Help" } else { "help" }
+    let cmd = std.sys.Command {
+        program: exe,
+        args: [arg],
+        cwd: cfg.gaea_path.clone(),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 4000000000u64,
+    }
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => {
+            // Gaea 3 Swarm exits with code 2 on --Help
+            return (cfg.gaea_major >= 3, if cfg.gaea_major >= 3 { "exit 2 (Gaea 3 --Help)" } else { "nonzero exit" })
+        }
+        std.sys.IoError { kind, .. } => return (false, "io error: $kind")
+    }
+    let text = "${out.stdout}${out.stderr}"
+    let ok = if cfg.gaea_major >= 3 {
+        text.contains("--Filename") && text.contains("--Resolution")
+    } else {
+        text.contains("--buildpath")
+    }
+    if ok { (true, "exit 0") } else { (false, "unexpected output") }
+}
+
+pub fn gaea_tool_action(action: str, lines_count: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process, GaeaWin32 } {
+    let cfg = load_app_config()
+    if action == "info" {
+        let gaea_line = if cfg.gaea_found {
+            "Gaea: ${cfg.gaea_path} [ok, found by ${cfg.gaea_source}]"
+        } else {
+            "Gaea: NOT FOUND | fix: $GAEA_NOT_FOUND_FIX"
+        }
+        let home_ok = if file_exists(cfg.home) { "ok" } else { "MISSING" }
+        let sb_ok = if file_exists(cfg.sandbox_dir) { "ok" } else { "MISSING" }
+        let log_ok = if file_exists(cfg.log_dir) { "ok" } else { "MISSING" }
+        "gaea-mcp $SERVER_VERSION | native Blood x86_64-windows | stdio\n$gaea_line\nGaea version: ${cfg.gaea_version} (major ${cfg.gaea_major})\nData folder: ${cfg.home} [$home_ok]\nSandbox: ${cfg.sandbox_dir} [$sb_ok]\nLogs: ${cfg.log_dir} [$log_ok]"
+    } else if action == "config" {
+        std.json.encode(cfg)
+    } else if action == "logs" {
+        let log_path = join_win(cfg.log_dir, "gaea-mcp.log")
+        let log_opt: Option<str> = try std.sys.Fs.read_text(log_path)
+        match log_opt {
+            .Some(text) => {
+                let all = text.lines()
+                if all.is_empty() {
+                    "Log is empty: $log_path"
+                } else {
+                    let start = if all.len() > lines_count { all.len() - lines_count } else { 0 }
+                    let slice = all.slice(start, all.len())
+                    std.text.join(slice, "\n")
+                }
+            },
+            .None => "Log is empty: $log_path",
+        }
+    } else if action == "doctor" {
+        let (swarm_ok, swarm_note) = swarm_help_check(cfg)
+        let gaea_exe_ok = file_exists(join_win(cfg.gaea_path, "Gaea.exe"))
+        let nodes_json = if file_exists(join_win(cfg.gaea_path, "Resources\\Documentation\\Help.json")) {
+            true
+        } else {
+            file_exists(join_win(cfg.gaea_path, "Resources\\Nodes.json"))
+        }
+        let diag_count = win32_count_processes("Diagnostics.exe")
+        let s1 = if cfg.gaea_found { "ok" } else { "FAIL" }
+        let s2 = if gaea_exe_ok { "ok" } else { "FAIL" }
+        let s3 = if nodes_json { "ok" } else { "FAIL" }
+        let s4 = if swarm_ok { "ok" } else { "FAIL" }
+        let head = if cfg.gaea_found && gaea_exe_ok && nodes_json && swarm_ok {
+            "doctor: PASS"
+        } else {
+            "doctor: FAIL"
+        }
+        let out = "$head\n[$s1] Gaea: ${cfg.gaea_path} (${cfg.gaea_source}, v${cfg.gaea_version})\n[$s2] Gaea.exe present\n[$s3] Node list present\n[$s4] Swarm help runs ($swarm_note)"
+        if diag_count > 0 {
+            "$out\n[WARN] $diag_count Gaea Diagnostics window(s) open"
+        } else {
+            out
+        }
+    } else {
+        "{\"ok\":false,\"code\":\"bad_action\",\"message\":\"unknown gaea action '$action'\"}"
+    }
+}

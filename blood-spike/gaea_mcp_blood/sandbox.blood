@@ -1,0 +1,231 @@
+namespace gaea_mcp_blood
+
+pub fn clean_slug(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    let prev_under = false
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 45 || b == 95
+        if ok {
+            out.push_byte(b)
+            prev_under = false
+        } else if !prev_under && out.len() > 0 {
+            out.push_byte(95)
+            prev_under = true
+        }
+    }
+    let s = out.to_str() ?? "terrain"
+    let trimmed = if s.ends_with("_") && s.len() > 1 { s[0..(s.len() - 1)].clone() } else { s }
+    if trimmed.is_empty() { "terrain" } else { trimmed }
+}
+
+pub fn strip_version_suffix(stem: str) -> str {
+    // Strip trailing _vNNN (3+ digits)
+    let base = if stem.ends_with(".terrain") { stem[0..(stem.len() - 8)].clone() } else { stem.clone() }
+    let n = base.len()
+    if n < 5 { return base }
+    let i = n
+    while i > 0 && base.byte(i - 1) >= 48 && base.byte(i - 1) <= 57 {
+        i -= 1
+    }
+    let digits = n - i
+    if digits >= 3 && i >= 2 && base.byte(i - 1) == 118 && base.byte(i - 2) == 95 {
+        base[0..(i - 2)].clone()
+    } else {
+        base
+    }
+}
+
+pub fn try_make_dir_all(dir: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.make_dir_all(dir) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+pub fn ensure_app_dirs(cfg: view AppConfig) needs { std.sys.Fs } {
+    let dirs = [
+        cfg.home.clone(),
+        cfg.workspace.clone(),
+        cfg.sandbox_dir.clone(),
+        join_win(cfg.workspace, "projects"),
+        join_win(cfg.workspace, "macros"),
+        join_win(cfg.workspace, "presets"),
+        cfg.log_dir.clone(),
+        cfg.data_dir.clone(),
+    ]
+    for i in 0..dirs.len() {
+        let _ = try_make_dir_all(dirs[i])
+    }
+}
+
+pub fn today_sandbox_dir(cfg: view AppConfig) -> str needs { std.sys.Fs } {
+    ensure_app_dirs(cfg)
+    let folder = join_win(cfg.sandbox_dir, "current")
+    let _ = try_make_dir_all(folder)
+    folder
+}
+
+pub fn is_protected_path(cfg: view AppConfig, path: str) -> bool {
+    let low_p = norm_key(path)
+    let low_g = norm_key(cfg.gaea_path)
+    !low_g.is_empty() && low_p.starts_with(low_g)
+}
+
+pub fn path_stem(path: str) -> str {
+    let norm_p = path.replace("/", "\\")
+    let parts = norm_p.split("\\")
+    let leaf = if parts.is_empty() { norm_p } else { parts[parts.len() - 1].clone() }
+    if leaf.ends_with(".terrain") {
+        leaf[0..(leaf.len() - 8)].clone()
+    } else {
+        leaf
+    }
+}
+
+pub fn path_parent(path: str) -> str {
+    let norm_p = path.replace("/", "\\")
+    let parts = norm_p.split("\\")
+    if parts.len() <= 1 {
+        "."
+    } else {
+        let head = parts.slice(0, parts.len() - 1)
+        std.text.join(head, "\\")
+    }
+}
+
+pub fn next_version_path(folder: str, name: str, suffix: str) -> str needs { std.sys.Fs } {
+    let _ = try_make_dir_all(folder)
+    let base = clean_slug(strip_version_suffix(name))
+    let max_v: u64 = 0
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(folder)
+    if entries_opt is .Some(entries) {
+        let prefix = "${base}_v"
+        let prefix_low = norm_key(prefix)
+        for i in 0..entries.len() {
+            let en = entries[i].name
+            if !en.ends_with(suffix) { continue }
+            let st = en[0..(en.len() - suffix.len())].clone()
+            if st.len() > prefix.len() && norm_key(st[0..prefix.len()].clone()) == prefix_low {
+                let tail = st[prefix.len()..st.len()].clone()
+                let parsed: Option<u64> = try std.num.parse_u64(tail)
+                if parsed is .Some(num) {
+                    if num > max_v { max_v = num }
+                }
+            }
+        }
+    }
+    let nxt = max_v + 1
+    let pad = if nxt < 10 { "00$nxt" } else if nxt < 100 { "0$nxt" } else { "$nxt" }
+    join_win(folder, "${base}_v${pad}${suffix}")
+}
+
+pub fn resolve_terrain_path(cfg: view AppConfig, file_ref: str) -> str needs { std.sys.Fs } fails { TerrainError } {
+    let cleaned = strip_quotes(file_ref)
+    if file_exists(cleaned) {
+        return cleaned
+    }
+    if file_exists("${cleaned}.terrain") {
+        return "${cleaned}.terrain"
+    }
+    // Search in sandbox and promote_dirs for latest matching <name>_vNNN.terrain or <name>.terrain
+    let roots: Vec<str> = [cfg.sandbox_dir.clone()]
+    for i in 0..cfg.promote_dirs.len() { roots.push(cfg.promote_dirs[i].clone()) }
+    let target_key = norm_key(strip_version_suffix(cleaned))
+    let exact_key = norm_key(if cleaned.ends_with(".terrain") { cleaned[0..(cleaned.len() - 8)].clone() } else { cleaned.clone() })
+    let candidates: Vec<str> = []
+    for r in 0..roots.len() {
+        collect_terrain_files(roots[r], mut candidates)
+    }
+    let best = ""
+    for i in 0..candidates.len() {
+        let st = path_stem(candidates[i])
+        if norm_key(st) == exact_key {
+            return candidates[i].clone()
+        }
+        if norm_key(strip_version_suffix(st)) == target_key {
+            if best.is_empty() || candidates[i] > best {
+                best = candidates[i].clone()
+            }
+        }
+    }
+    if !best.is_empty() {
+        return best
+    }
+    fail TerrainError { code: "file_not_found", message: "Terrain '$file_ref' not found" }
+}
+
+pub fn write_terrain_arena(
+    cfg: view AppConfig,
+    arena: view JsonArena,
+    target_path: str,
+    overwrite: bool,
+) -> str needs { std.sys.Fs } fails { TerrainError } {
+    if !target_path.ends_with(".terrain") {
+        fail TerrainError { code: "bad_path", message: "Path must end with .terrain: $target_path" }
+    }
+    if is_protected_path(cfg, target_path) {
+        fail TerrainError { code: "path_read_only", message: "Cannot write inside Gaea install directory: $target_path" }
+    }
+    if !overwrite && file_exists(target_path) {
+        fail TerrainError { code: "file_exists", message: "File already exists: $target_path" }
+    }
+    let text = dumps_terrain_arena(arena)
+    let _ = check_terrain_text(text)?
+    let parent = path_parent(target_path)
+    let _ = try_make_dir_all(parent)
+    match try std.sys.Fs.write_atomic(target_path, std.bytes.of_str(text)) {
+        .Ok(_) => target_path.clone(),
+        .Err(e) => fail TerrainError { code: "write_failed", message: "Cannot write $target_path (${e.kind})" },
+    }
+}
+
+pub fn save_next_version(
+    cfg: view AppConfig,
+    arena: view JsonArena,
+    source_path: Option<str>,
+    name_hint: str,
+    save_to: Option<str>,
+) -> str needs { std.sys.Fs } fails { TerrainError } {
+    let target = match save_to {
+        .Some(dest) => {
+            let clean = strip_quotes(dest)
+            if clean.ends_with(".terrain") {
+                clean
+            } else {
+                next_version_path(clean, name_hint, ".terrain")
+            }
+        },
+        .None => match source_path {
+            .Some(src) => {
+                let dir = path_parent(src)
+                if is_protected_path(cfg, dir) {
+                    next_version_path(today_sandbox_dir(cfg), path_stem(src), ".terrain")
+                } else {
+                    next_version_path(dir, path_stem(src), ".terrain")
+                }
+            },
+            .None => next_version_path(today_sandbox_dir(cfg), name_hint, ".terrain"),
+        },
+    }
+    write_terrain_arena(cfg, arena, target, false)?
+}
+
+pub fn new_empty_terrain_arena(cfg: view AppConfig) -> JsonArena fails { TerrainError } {
+    let skel = if cfg.gaea_major >= 3 { EMPTY_TERRAIN_G3_JSON } else { EMPTY_TERRAIN_G2_JSON }
+    let arena = load_terrain_arena(std.bytes.of_str(skel))?
+    // Clear any existing nodes in skeleton
+    if arena.obj_get(arena.root, "Assets") is .Some(assets) {
+        if arena.obj_get(assets, "$$values") is .Some(vals) {
+            let items = arena.arr_items(vals)
+            if !items.is_empty() {
+                let part = items[0]
+                if arena.obj_get(part, "Terrain") is .Some(terr) {
+                    let empty_nodes = arena.alloc_obj([])
+                    arena.obj_set(terr, "Nodes", empty_nodes)
+                }
+            }
+        }
+    }
+    arena
+}

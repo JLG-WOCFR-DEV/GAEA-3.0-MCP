@@ -1,0 +1,312 @@
+{
+  "cold_start": {
+    "runs": 5,
+    "tools_count": 13,
+    "init_ms_median": 1034.25,
+    "init_ms_all": [
+      945.87,
+      1003.15,
+      1139.24,
+      1034.25,
+      1170.47
+    ],
+    "init_plus_list_ms_median": 1037.01,
+    "init_plus_list_ms_all": [
+      948.21,
+      1005.21,
+      1141.45,
+      1037.01,
+      1173.0
+    ],
+    "rss_mb_median": 85.75,
+    "rss_mb_all": [
+      85.71,
+      85.84,
+      85.6,
+      85.84,
+      85.75
+    ],
+    "private_mb_median": 803.1,
+    "process_tree_sample": [
+      {
+        "pid": 28832,
+        "name": "python.exe",
+        "rss_mb": 5.12,
+        "private_mb": 0.91
+      },
+      {
+        "pid": 41028,
+        "name": "python.exe",
+        "rss_mb": 80.62,
+        "private_mb": 802.18
+      }
+    ]
+  },
+  "terrain": {
+    "empty_terrain_g3": {
+      "path": "C:\\Users\\WOCFR\\.t3\\worktrees\\serveur\\exp-blood-mcp-spike-64e1fd58d16db4f4\\src\\gaea_mcp\\data\\empty_terrain_g3.json",
+      "bytes": 3773,
+      "nodes": 0,
+      "wires": 0,
+      "resolution": 2048,
+      "gaea_version": "3.0.0.0",
+      "exports_count": 0,
+      "errors": 0,
+      "warnings": 1,
+      "parse_ms_median": 0.18,
+      "summary_ms_median": 0.006,
+      "validate_ms_median": 0.05,
+      "total_ms_median": 0.238,
+      "summary_sample": {
+        "gaea_version": "3.0.0.0",
+        "resolution": 2048,
+        "nodes": 0,
+        "wires": 0,
+        "types": {},
+        "exports": [],
+        "variables": [],
+        "bindings": 0,
+        "groups": [],
+        "notes": 0,
+        "regions": [],
+        "profiles": []
+      }
+    },
+    "hero_terrain": {
+      "path": "H:\\Softwares\\Gaea 3\\Resources\\Examples\\Gaea Hero Terrain.terrain",
+      "bytes": 110447,
+      "nodes": 36,
+      "wires": 54,
+      "resolution": 2048,
+      "gaea_version": "3.0.0.0",
+      "exports_count": 3,
+      "errors": 0,
+      "warnings": 0,
+      "parse_ms_median": 1.801,
+      "summary_ms_median": 0.065,
+      "validate_ms_median": 10.402,
+      "total_ms_median": 12.622,
+      "summary_sample": {
+        "gaea_version": "3.0.0.0",
+        "resolution": 2048,
+        "nodes": 36,
+        "wires": 54,
+        "types": {
+          "Colorize": 7,
+          "Erosion2": 3,
+          "Combine": 2,
+          "Sandstone": 2,
+          "Adjust": 1,
+          "Chokepoint": 1,
+          "Curvature": 1,
+          "Dusting": 1,
+          "Erosion": 1,
+          "Filter": 1,
+          "Fold": 1,
+          "Glaciation": 1,
+          "Minerals": 1,
+          "Mountain": 1,
+          "Noise": 1,
+          "Outcrops": 1,
+          "Render": 1,
+          "Rivers": 1,
+          "Snow": 1,
+          "Stratify": 1,
+          "Switch": 1,
+          "Thermal": 1,
+          "Trees": 1,
+          "Warp": 1,
+          "WaterColor": 1,
+          "Weathering": 1
+        },
+        "exports": [
+          {
+            "node": 208,
+            "name": "Snow",
+            "filename": "Snow",
+            "format": "EXR",
+            "enabled": true,
+            "ports": [
+              "Out",
+              "Snow",
+              "Hard",
+              "Depth"
+            ]
+          },
+          {
+            "node": 378,
+            "name": "Dusting",
+            "filename": "Dusting",
+            "format": "EXR",
+            "enabled": true,
+            "ports": [
+              "Out"
+            ]
+          },
+          {
+            "node": 712,
+            "name": "WaterColor",
+            "filename": "WaterColor",
+            "format": "EXR",
+            "enabled": true,
+            "ports": [
+              "Out",
+              "Color",
+              "M\u0251sk",
+              "Stillwater",
+              "Rivers"
+            ]
+          }
+        ],
+        "variables": [],
+        "bindings": 0,
+        "groups": [],
+        "notes": 0,
+        "regions": [],
+        "profiles": []
+      }
+    },
+    "glacier_complex": {
+      "path": "H:\\Softwares\\Gaea 3\\Resources\\Examples\\Legacy\\Glacier - Complex Setup.terrain",
+      "bytes": 152114,
+      "nodes": 57,
+      "wires": 79,
+      "resolution": 2048,
+      "gaea_version": "2.2.0.0",
+      "exports_count": 0,
+      "errors": 0,
+      "warnings": 6,
+      "parse_ms_median": 2.095,
+      "summary_ms_median": 0.078,
+      "validate_ms_median": 15.184,
+      "total_ms_median": 17.262,
+      "summary_sample": {
+        "gaea_version": "2.2.0.0",
+        "resolution": 2048,
+        "nodes": 57,
+        "wires": 79,
+        "types": {
+          "Combine": 14,
+          "Colorize": 6,
+          "Gradient": 5,
+          "Adjust": 3,
+          "ColorErosion": 3,
+          "FlowMap": 2,
+          "GroundTexture": 2,
+          "Snow": 2,
+          "TextureBase": 2,
+          "Weathering": 2,
+          "Craggy": 1,
+          "Curvature": 1,
+          "DataExtractor": 1,
+          "Debris": 1,
+          "DriftNoise": 1,
+          "Erosion2": 1,
+          "Fold": 1,
+          "Glacier": 1,
+          "Lake": 1,
+          "MultiFractal": 1,
+          "Perlin": 1,
+          "Render": 1,
+          "Ridge": 1,
+          "Rivers": 1,
+          "Sandstone": 1,
+          "SlopeBlur": 1
+        },
+        "exports": [],
+        "variables": [],
+        "bindings": 0,
+        "groups": [],
+        "notes": 0,
+        "regions": [],
+        "profiles": []
+      }
+    }
+  },
+  "images": {
+    "heightmap_1024": {
+      "path": "C:\\Users\\WOCFR\\.t3\\worktrees\\serveur\\exp-blood-mcp-spike-64e1fd58d16db4f4\\blood-spike\\fixtures\\heightmap_1024.png",
+      "bytes": 1585274,
+      "load_png16_ms_median": 22.704,
+      "stats_ms_median": 35.243,
+      "load_plus_stats_ms_median": 58.086,
+      "write_raw16_ms_median": 5.432,
+      "load_plus_raw16_ms_median": 28.22,
+      "write_tiff16_ms_median": 5.33,
+      "stats": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.4964,
+        "range": 1.0,
+        "p1": 0.2357,
+        "p5": 0.2996,
+        "p25": 0.3813,
+        "p50": 0.4596,
+        "p75": 0.5908,
+        "p95": 0.8299,
+        "p99": 0.9475,
+        "at_zero_pct": 0.78,
+        "at_one_pct": 0.12,
+        "clipped_pct": 0.9,
+        "constant": false,
+        "relief_used_m": 2500.0,
+        "flat_pct": 0.7,
+        "mean_slope_deg": 41.3,
+        "p95_slope_deg": 59.8,
+        "max_slope_deg": 89.6
+      }
+    },
+    "heightmap_2048": {
+      "path": "C:\\Users\\WOCFR\\.t3\\worktrees\\serveur\\exp-blood-mcp-spike-64e1fd58d16db4f4\\blood-spike\\fixtures\\heightmap_2048.png",
+      "bytes": 4877931,
+      "load_png16_ms_median": 66.065,
+      "stats_ms_median": 123.555,
+      "load_plus_stats_ms_median": 193.298,
+      "write_raw16_ms_median": 18.983,
+      "load_plus_raw16_ms_median": 86.041,
+      "write_tiff16_ms_median": 15.164,
+      "stats": {
+        "min": 0.0,
+        "max": 1.0,
+        "mean": 0.498,
+        "range": 1.0,
+        "p1": 0.2455,
+        "p5": 0.3019,
+        "p25": 0.3821,
+        "p50": 0.4599,
+        "p75": 0.591,
+        "p95": 0.83,
+        "p99": 0.9476,
+        "at_zero_pct": 0.39,
+        "at_one_pct": 0.12,
+        "clipped_pct": 0.5,
+        "constant": false,
+        "relief_used_m": 2500.0,
+        "flat_pct": 0.4,
+        "mean_slope_deg": 41.3,
+        "p95_slope_deg": 59.7,
+        "max_slope_deg": 89.8
+      }
+    }
+  },
+  "stdio_calls": {
+    "inspect_summary_glacier_ms_median": 5.984,
+    "inspect_validate_glacier_ms_median": 37.712,
+    "rss_after_calls_mb": 90.79,
+    "private_after_calls_mb": 807.84,
+    "tree_after_calls": [
+      {
+        "pid": 6080,
+        "name": "python.exe",
+        "rss_mb": 5.13,
+        "private_mb": 0.91
+      },
+      {
+        "pid": 52632,
+        "name": "python.exe",
+        "rss_mb": 85.66,
+        "private_mb": 806.94
+      }
+    ]
+  }
+}

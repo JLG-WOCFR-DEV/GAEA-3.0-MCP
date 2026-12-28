@@ -1,0 +1,942 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct GeoTiffError {
+    pub code: str
+    pub message: str
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct GeoCrs {
+    pub model_type: Option<str> = .None
+    pub epsg: Option<i64> = .None
+    pub citation: Option<str> = .None
+    pub linear_unit: Option<str> = .None
+    pub angular_unit: Option<str> = .None
+    pub raster_type: Option<str> = .None
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct GeoTiffInfo {
+    pub file: str
+    pub raster_px: Vec<u64>
+    pub dtype: str
+    pub crs: GeoCrs
+    pub pixel_spacing: Option<Vec<f64>> = .None
+    pub pixel_spacing_m: Option<Vec<f64>> = .None
+    pub extent_m: Option<Vec<f64>> = .None
+    pub origin: Option<Vec<f64>> = .None
+    pub has_rotation: bool = false
+    pub nodata_tag: Option<f64> = .None
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct DemInspectResult {
+    pub file: str
+    pub raster_px: Vec<u64>
+    pub dtype: str
+    pub crs: GeoCrs
+    pub pixel_spacing: Option<Vec<f64>> = .None
+    pub pixel_spacing_m: Option<Vec<f64>> = .None
+    pub extent_m: Option<Vec<f64>> = .None
+    pub origin: Option<Vec<f64>> = .None
+    pub has_rotation: bool = false
+    pub nodata_tag: Option<f64> = .None
+    pub sha256: str
+    pub nodata_count: u64
+    pub base_altitude_m: f64
+    pub max_altitude_m: f64
+    pub relief_m: f64
+    pub uint16_step_m: f64
+    pub fit: str
+    pub auto_width_m: Option<f64> = .None
+    pub auto_scale_reason: str
+}
+
+pub struct TiffImage {
+    pub width: u64
+    pub height: u64
+    pub samples_per_pixel: u16
+    pub bits_per_sample: u16
+    pub sample_format: u16
+    pub dtype: str
+    pub pixels_f64: Vec<f64>
+}
+
+@derive(Copy)
+priv struct TiffTag {
+    code: u16
+    typ: u16
+    count: u64
+    value_offset: u64
+}
+
+priv fn t_u16(b: [u8], off: u64, le: bool) -> u16 {
+    if le {
+        b[off].to_u16() | (b[off + 1].to_u16() << 8)
+    } else {
+        (b[off].to_u16() << 8) | b[off + 1].to_u16()
+    }
+}
+
+priv fn t_u32(b: [u8], off: u64, le: bool) -> u32 {
+    if le {
+        b[off].to_u32()
+            | (b[off + 1].to_u32() << 8)
+            | (b[off + 2].to_u32() << 16)
+            | (b[off + 3].to_u32() << 24)
+    } else {
+        (b[off].to_u32() << 24)
+            | (b[off + 1].to_u32() << 16)
+            | (b[off + 2].to_u32() << 8)
+            | b[off + 3].to_u32()
+    }
+}
+
+priv fn t_u64(b: [u8], off: u64, le: bool) -> u64 {
+    let lo = t_u32(b, off, le).to_u64()
+    let hi = t_u32(b, off + 4, le).to_u64()
+    if le { lo | (hi << 32) } else { (lo << 32) | hi }
+}
+
+priv fn t_f32(b: [u8], off: u64, le: bool) -> f32 {
+    std.f32.from_bits(t_u32(b, off, le))
+}
+
+priv fn t_f64(b: [u8], off: u64, le: bool) -> f64 {
+    std.f64.from_bits(t_u64(b, off, le))
+}
+
+priv fn type_size(typ: u16) -> u64 {
+    match typ {
+        1 => 1,  // BYTE
+        2 => 1,  // ASCII
+        3 => 2,  // SHORT
+        4 => 4,  // LONG
+        5 => 8,  // RATIONAL
+        6 => 1,  // SBYTE
+        7 => 1,  // UNDEFINED
+        8 => 2,  // SSHORT
+        9 => 4,  // SLONG
+        10 => 8, // SRATIONAL
+        11 => 4, // FLOAT
+        12 => 8, // DOUBLE
+        _ => 1,
+    }
+}
+
+priv fn parse_ifd(data: [u8]) -> (bool, Vec<TiffTag>) fails { GeoTiffError } {
+    if data.len() < 8 {
+        fail GeoTiffError { code: "bad_tiff", message: "TIFF file too short" }
+    }
+    let le = if data[0] == 73 && data[1] == 73 {
+        true
+    } else if data[0] == 77 && data[1] == 77 {
+        false
+    } else {
+        fail GeoTiffError { code: "bad_tiff", message: "Invalid TIFF byte-order marker" }
+    }
+    let magic = t_u16(data, 2, le)
+    if magic != 42 {
+        fail GeoTiffError { code: "unsupported_tiff", message: "Only classic TIFF 6.0 (magic 42) is supported (got $magic)" }
+    }
+    let ifd_off = t_u32(data, 4, le).to_u64()
+    if ifd_off + 2 > data.len() {
+        fail GeoTiffError { code: "bad_tiff", message: "IFD offset out of bounds" }
+    }
+    let n_entries = t_u16(data, ifd_off, le).to_u64()
+    if ifd_off + 2 + n_entries * 12 > data.len() {
+        fail GeoTiffError { code: "bad_tiff", message: "IFD truncated" }
+    }
+    let tags = Vec.with_capacity<TiffTag>(n_entries)
+    for i in 0..n_entries {
+        let e = ifd_off + 2 + i * 12
+        let code = t_u16(data, e, le)
+        let typ = t_u16(data, e + 2, le)
+        let count = t_u32(data, e + 4, le).to_u64()
+        let byte_len = count * type_size(typ)
+        let val_off = if byte_len <= 4 { e + 8 } else { t_u32(data, e + 8, le).to_u64() }
+        tags.push(TiffTag { code: code, typ: typ, count: count, value_offset: val_off })
+    }
+    (le, tags)
+}
+
+priv fn find_tag(tags: [TiffTag], code: u16) -> Option<TiffTag> {
+    for i in 0..tags.len() {
+        if tags[i].code == code {
+            return .Some(tags[i])
+        }
+    }
+    .None
+}
+
+priv fn tag_u64_list(data: [u8], le: bool, tag: TiffTag) -> Vec<u64> {
+    let out = Vec.with_capacity<u64>(tag.count)
+    let ts = type_size(tag.typ)
+    if tag.value_offset + tag.count * ts > data.len() {
+        return out
+    }
+    for i in 0..tag.count {
+        let o = tag.value_offset + i * ts
+        let v: u64 = match tag.typ {
+            1 => data[o].to_u64(),
+            3 => t_u16(data, o, le).to_u64(),
+            4 => t_u32(data, o, le).to_u64(),
+            _ => t_u32(data, o, le).to_u64(),
+        }
+        out.push(v)
+    }
+    out
+}
+
+priv fn tag_u64_first(data: [u8], le: bool, tags: [TiffTag], code: u16, fallback: u64) -> u64 {
+    let .Some(t) = find_tag(tags, code) else { return fallback }
+    let list = tag_u64_list(data, le, t)
+    if list.is_empty() { fallback } else { list[0] }
+}
+
+priv fn tag_f64_list(data: [u8], le: bool, tag: TiffTag) -> Vec<f64> {
+    let out = Vec.with_capacity<f64>(tag.count)
+    let ts = type_size(tag.typ)
+    if tag.value_offset + tag.count * ts > data.len() {
+        return out
+    }
+    for i in 0..tag.count {
+        let o = tag.value_offset + i * ts
+        let v = if tag.typ == 12 {
+            t_f64(data, o, le)
+        } else if tag.typ == 11 {
+            t_f32(data, o, le).to_f64()
+        } else if tag.typ == 3 {
+            t_u16(data, o, le).to_f64()
+        } else if tag.typ == 4 {
+            t_u32(data, o, le).to_f64()
+        } else {
+            0.0
+        }
+        out.push(v)
+    }
+    out
+}
+
+priv fn tag_ascii(data: [u8], tag: TiffTag) -> str {
+    if tag.count == 0 || tag.value_offset + tag.count > data.len() {
+        return ""
+    }
+    let end = tag.value_offset + tag.count
+    let actual_end = end
+    while actual_end > tag.value_offset && data[actual_end - 1] == 0 {
+        actual_end -= 1
+    }
+    let buf = Vec.with_capacity<u8>(actual_end - tag.value_offset)
+    for i in tag.value_offset..actual_end {
+        buf.push(data[i])
+    }
+    std.text.from_utf8(buf) ?? ""
+}
+
+// PackBits decompression (TIFF compression = 32773)
+priv fn decompress_packbits(src: [u8], expected: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(expected)
+    let i: u64 = 0
+    while i < src.len() && out.len() < expected {
+        let h = src[i].to_i8()
+        i += 1
+        if h >= 0 {
+            let n = h.to_i32().to_u64() + 1
+            for _ in 0..n {
+                if i < src.len() && out.len() < expected {
+                    out.push(src[i])
+                    i += 1
+                }
+            }
+        } else if h != -128i8 {
+            let n = (1 - h.to_i32()).to_u64()
+            if i < src.len() {
+                let val = src[i]
+                i += 1
+                for _ in 0..n {
+                    if out.len() < expected {
+                        out.push(val)
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+// TIFF LZW decompression (MSB-first, early-change, compression = 5)
+priv fn decompress_lzw(src: [u8], expected: u64) -> Vec<u8> fails { GeoTiffError } {
+    let out = Vec.with_capacity<u8>(expected)
+    let prefix = Vec.filled<u16>(4096, 0)
+    let suffix = Vec.filled<u8>(4096, 0)
+    let stack = Vec.with_capacity<u8>(4096)
+
+    let bit_pos: u64 = 0
+    let total_bits = src.len() * 8
+    let code_size: u64 = 9
+    let next_code: u16 = 258
+    let old_code: u16 = 4096
+    let first_byte: u8 = 0
+
+    while bit_pos + code_size <= total_bits {
+        // Read MSB-first `code_size` bits
+        let byte_idx = bit_pos >> 3
+        let bit_off = bit_pos & 7
+        let acc: u32 = src[byte_idx].to_u32() << 16
+        if byte_idx + 1 < src.len() { acc |= src[byte_idx + 1].to_u32() << 8 }
+        if byte_idx + 2 < src.len() { acc |= src[byte_idx + 2].to_u32() }
+        let shift = (24 - bit_off - code_size).to_u32()
+        let mask = (1u32 << code_size.to_u32()) - 1u32
+        let code = ((acc >> shift) & mask).to_u16()
+        bit_pos += code_size
+
+        if code == 256 {
+            code_size = 9
+            next_code = 258
+            old_code = 4096
+            continue
+        }
+        if code == 257 {
+            break
+        }
+        if old_code == 4096 {
+            if code >= 256 {
+                fail GeoTiffError { code: "bad_tiff", message: "Invalid initial LZW code" }
+            }
+            let b = code.to_u8()
+            out.push(b)
+            old_code = code
+            first_byte = b
+            continue
+        }
+
+        stack.clear()
+        let cur = code
+        if code == next_code {
+            stack.push(first_byte)
+            cur = old_code
+        } else if code > next_code {
+            fail GeoTiffError { code: "bad_tiff", message: "Out-of-range LZW code" }
+        }
+        let guard: u64 = 0
+        while cur >= 256 && guard < 4096 {
+            stack.push(suffix[cur.to_u64()])
+            cur = prefix[cur.to_u64()]
+            guard += 1
+        }
+        first_byte = cur.to_u8()
+        stack.push(first_byte)
+
+        let k = stack.len()
+        while k > 0 {
+            k -= 1
+            out.push(stack[k])
+        }
+
+        if next_code < 4096 {
+            prefix[next_code.to_u64()] = old_code
+            suffix[next_code.to_u64()] = first_byte
+            next_code += 1
+            // TIFF LZW uses early-change (bump before 511, 1023, 2047)
+            if next_code == 511 { code_size = 10 }
+            else if next_code == 1023 { code_size = 11 }
+            else if next_code == 2047 { code_size = 12 }
+        }
+        old_code = code
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn t_add_u8(a: u8, b: u8) -> u8 { a + b }
+
+@overflow(wrap)
+priv fn t_add_u16(a: u16, b: u16) -> u16 { a + b }
+
+// Undo TIFF horizontal differencing predictor (Predictor = 2) on one row
+priv fn undo_horiz_predictor(mut row: [u8], width: u64, spp: u64, bps: u16, le: bool) {
+    if bps == 8 {
+        for x in spp..(width * spp) {
+            row[x] = t_add_u8(row[x], row[x - spp])
+        }
+    } else if bps == 16 {
+        let stride = spp * 2
+        let x = stride
+        while x + 1 < width * stride {
+            let prev = t_u16(row, x - stride, le)
+            let cur = t_u16(row, x, le)
+            let sum = t_add_u16(prev, cur)
+            if le {
+                row[x] = (sum & 255u16).to_u8()
+                row[x + 1] = (sum >> 8).to_u8()
+            } else {
+                row[x] = (sum >> 8).to_u8()
+                row[x + 1] = (sum & 255u16).to_u8()
+            }
+            x += 2
+        }
+    }
+}
+
+// Undo TIFF floating-point predictor (Predictor = 3, Adobe Tech Note 3) on one row
+priv fn undo_float_predictor(src: [u8], mut dst: [u8], width: u64, spp: u64, bytes_per_sample: u64, le: bool) {
+    let total_samples = width * spp
+    let n = total_samples * bytes_per_sample
+    let delta = Vec.filled<u8>(n, 0)
+    for i in 0..n {
+        delta[i] = if i < spp { src[i] } else { t_add_u8(src[i], delta[i - spp]) }
+    }
+    // Un-shuffle byte planes (MSB plane first in TIFF Predictor 3)
+    for s in 0..total_samples {
+        for b in 0..bytes_per_sample {
+            let plane_byte = delta[b * total_samples + s]
+            let dst_byte = if le { bytes_per_sample - 1 - b } else { b }
+            dst[s * bytes_per_sample + dst_byte] = plane_byte
+        }
+    }
+}
+
+priv fn decompress_block(raw: [u8], compression: u16, expected: u64) -> Vec<u8> fails { GeoTiffError } {
+    if compression == 1 {
+        let out = Vec.with_capacity<u8>(raw.len())
+        for i in 0..raw.len() { out.push(raw[i]) }
+        out
+    } else if compression == 8 || compression == 32946 {
+        let opts = std.compress.deflate.Options { max_out: expected + 4096, max_blocks: 1000000 }
+        match try std.compress.deflate.inflate_zlib(raw, opts) {
+            .Ok(v) => v,
+            .Err(_) => fail GeoTiffError { code: "bad_tiff", message: "TIFF Deflate decompression failed" },
+        }
+    } else if compression == 5 {
+        decompress_lzw(raw, expected)?
+    } else if compression == 32773 {
+        decompress_packbits(raw, expected)
+    } else {
+        fail GeoTiffError { code: "unsupported_tiff", message: "Unsupported TIFF compression $compression" }
+    }
+}
+
+priv fn decode_sample_f64(buf: [u8], off: u64, bps: u16, sf: u16, le: bool) -> f64 {
+    if sf == 3 && bps == 32 {
+        t_f32(buf, off, le).to_f64()
+    } else if sf == 3 && bps == 64 {
+        t_f64(buf, off, le)
+    } else if bps == 8 {
+        if sf == 2 { buf[off].to_i8().to_f64() } else { buf[off].to_f64() }
+    } else if bps == 16 {
+        let u = t_u16(buf, off, le)
+        if sf == 2 { u.to_i16().to_f64() } else { u.to_f64() }
+    } else if bps == 32 {
+        let u = t_u32(buf, off, le)
+        if sf == 2 { u.to_i32().to_f64() } else { u.to_f64() }
+    } else {
+        0.0
+    }
+}
+
+priv fn dtype_name(bps: u16, sf: u16) -> str {
+    if sf == 3 && bps == 32 { "float32" }
+    else if sf == 3 && bps == 64 { "float64" }
+    else if sf == 2 && bps == 16 { "int16" }
+    else if sf == 2 && bps == 32 { "int32" }
+    else if bps == 8 { "uint8" }
+    else if bps == 16 { "uint16" }
+    else if bps == 32 { "uint32" }
+    else { "unknown" }
+}
+
+pub fn decode_tiff(data: [u8]) -> TiffImage fails { GeoTiffError } {
+    let (le, tags) = parse_ifd(data)?
+    let width = tag_u64_first(data, le, tags, 256, 0)
+    let height = tag_u64_first(data, le, tags, 257, 0)
+    if width == 0 || height == 0 || width > 16384 || height > 16384 {
+        fail GeoTiffError { code: "bad_tiff", message: "Invalid TIFF dimensions ${width}x${height}" }
+    }
+    let bps = tag_u64_first(data, le, tags, 258, 8).to_u16()
+    let comp = tag_u64_first(data, le, tags, 259, 1).to_u16()
+    let spp = tag_u64_first(data, le, tags, 277, 1).to_u16()
+    let sf = tag_u64_first(data, le, tags, 339, 1).to_u16()
+    let predictor = tag_u64_first(data, le, tags, 317, 1).to_u16()
+    let planar = tag_u64_first(data, le, tags, 284, 1).to_u16()
+    if planar != 1 && spp > 1 {
+        fail GeoTiffError { code: "unsupported_tiff", message: "Planar multi-sample TIFF is not supported" }
+    }
+    if bps != 8 && bps != 16 && bps != 32 && bps != 64 {
+        fail GeoTiffError { code: "unsupported_tiff", message: "Unsupported BitsPerSample $bps" }
+    }
+
+    let bytes_per_sample = (bps / 8).to_u64()
+    let pixel_stride = spp.to_u64() * bytes_per_sample
+    let pixels_f64 = Vec.filled<f64>(width * height, 0.0)
+
+    // Check tiled vs stripped
+    let tile_w = tag_u64_first(data, le, tags, 322, 0)
+    let tile_h = tag_u64_first(data, le, tags, 323, 0)
+
+    if tile_w > 0 && tile_h > 0 {
+        let .Some(to_tag) = find_tag(tags, 324) else {
+            fail GeoTiffError { code: "bad_tiff", message: "Tiled TIFF missing TileOffsets" }
+        }
+        let .Some(tb_tag) = find_tag(tags, 325) else {
+            fail GeoTiffError { code: "bad_tiff", message: "Tiled TIFF missing TileByteCounts" }
+        }
+        let offsets = tag_u64_list(data, le, to_tag)
+        let counts = tag_u64_list(data, le, tb_tag)
+        let tiles_x = (width + tile_w - 1) / tile_w
+        let tiles_y = (height + tile_h - 1) / tile_h
+        let row_bytes = tile_w * pixel_stride
+        let expected_tile = tile_h * row_bytes
+
+        for ty in 0..tiles_y {
+            for tx in 0..tiles_x {
+                let tidx = ty * tiles_x + tx
+                if tidx >= offsets.len() || tidx >= counts.len() { break }
+                let off = offsets[tidx]
+                let cnt = counts[tidx]
+                if off + cnt > data.len() {
+                    fail GeoTiffError { code: "bad_tiff", message: "Tile $tidx out of bounds" }
+                }
+                let raw = data[off..(off + cnt)]
+                let dec = decompress_block(raw, comp, expected_tile)?
+                let row_tmp = Vec.filled<u8>(row_bytes, 0)
+                for r in 0..tile_h {
+                    let gy = ty * tile_h + r
+                    if gy >= height { break }
+                    let rstart = r * row_bytes
+                    if rstart + row_bytes > dec.len() { break }
+                    if predictor == 3 {
+                        undo_float_predictor(dec[rstart..(rstart + row_bytes)], mut row_tmp, tile_w, spp.to_u64(), bytes_per_sample, le)
+                    } else {
+                        for k in 0..row_bytes { row_tmp[k] = dec[rstart + k] }
+                        if predictor == 2 {
+                            undo_horiz_predictor(mut row_tmp, tile_w, spp.to_u64(), bps, le)
+                        }
+                    }
+                    for c in 0..tile_w {
+                        let gx = tx * tile_w + c
+                        if gx >= width { break }
+                        pixels_f64[gy * width + gx] = decode_sample_f64(row_tmp, c * pixel_stride, bps, sf, le)
+                    }
+                }
+            }
+        }
+    } else {
+        let rows_per_strip = tag_u64_first(data, le, tags, 278, height)
+        let .Some(so_tag) = find_tag(tags, 273) else {
+            fail GeoTiffError { code: "bad_tiff", message: "TIFF missing StripOffsets" }
+        }
+        let .Some(sb_tag) = find_tag(tags, 279) else {
+            fail GeoTiffError { code: "bad_tiff", message: "TIFF missing StripByteCounts" }
+        }
+        let offsets = tag_u64_list(data, le, so_tag)
+        let counts = tag_u64_list(data, le, sb_tag)
+        let row_bytes = width * pixel_stride
+        let row_tmp = Vec.filled<u8>(row_bytes, 0)
+
+        for si in 0..offsets.len() {
+            if si >= counts.len() { break }
+            let y0 = si * rows_per_strip
+            if y0 >= height { break }
+            let strip_rows = if y0 + rows_per_strip > height { height - y0 } else { rows_per_strip }
+            let off = offsets[si]
+            let cnt = counts[si]
+            if off + cnt > data.len() {
+                fail GeoTiffError { code: "bad_tiff", message: "Strip $si out of bounds" }
+            }
+            let raw = data[off..(off + cnt)]
+            let dec = decompress_block(raw, comp, strip_rows * row_bytes)?
+            for r in 0..strip_rows {
+                let rstart = r * row_bytes
+                if rstart + row_bytes > dec.len() { break }
+                if predictor == 3 {
+                    undo_float_predictor(dec[rstart..(rstart + row_bytes)], mut row_tmp, width, spp.to_u64(), bytes_per_sample, le)
+                } else {
+                    for k in 0..row_bytes { row_tmp[k] = dec[rstart + k] }
+                    if predictor == 2 {
+                        undo_horiz_predictor(mut row_tmp, width, spp.to_u64(), bps, le)
+                    }
+                }
+                let gy = y0 + r
+                for x in 0..width {
+                    pixels_f64[gy * width + x] = decode_sample_f64(row_tmp, x * pixel_stride, bps, sf, le)
+                }
+            }
+        }
+    }
+
+    TiffImage {
+        width: width,
+        height: height,
+        samples_per_pixel: spp,
+        bits_per_sample: bps,
+        sample_format: sf,
+        dtype: dtype_name(bps, sf),
+        pixels_f64: move pixels_f64,
+    }
+}
+
+// Write uncompressed 32-bit IEEE float grayscale little-endian TIFF 6.0 (MinIsBlack, SampleFormat=3)
+pub fn encode_tiff32(width: u64, height: u64, pixels: [f32]) -> Vec<u8> {
+    let n = pixels.len()
+    let data_bytes = (n * 4).to_u32()
+    // Header(8) + count(2) + 10*12 IFD entries + nextIFD(4) = 134 bytes
+    let strip_offset: u32 = 8 + 2 + 10 * 12 + 4
+    let out = std.bytes.Bytes.with_capacity(strip_offset.to_u64() + n * 4)
+    out.push_byte(73)
+    out.push_byte(73)
+    out.push_u16_le(42)
+    out.push_u32_le(8)
+    out.push_u16_le(10)
+    // Sorted tags
+    out.push_u16_le(256); out.push_u16_le(4); out.push_u32_le(1); out.push_u32_le(width.to_u32())
+    out.push_u16_le(257); out.push_u16_le(4); out.push_u32_le(1); out.push_u32_le(height.to_u32())
+    out.push_u16_le(258); out.push_u16_le(3); out.push_u32_le(1); out.push_u32_le(32)
+    out.push_u16_le(259); out.push_u16_le(3); out.push_u32_le(1); out.push_u32_le(1)
+    out.push_u16_le(262); out.push_u16_le(3); out.push_u32_le(1); out.push_u32_le(1)
+    out.push_u16_le(273); out.push_u16_le(4); out.push_u32_le(1); out.push_u32_le(strip_offset)
+    out.push_u16_le(277); out.push_u16_le(3); out.push_u32_le(1); out.push_u32_le(1)
+    out.push_u16_le(278); out.push_u16_le(4); out.push_u32_le(1); out.push_u32_le(height.to_u32())
+    out.push_u16_le(279); out.push_u16_le(4); out.push_u32_le(1); out.push_u32_le(data_bytes)
+    out.push_u16_le(339); out.push_u16_le(3); out.push_u32_le(1); out.push_u32_le(3) // SampleFormat = IEEEFP
+    out.push_u32_le(0)
+    for i in 0..n {
+        out.push_u32_le(pixels[i].to_bits())
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn is_known_metric_epsg(epsg: i64) -> bool {
+    epsg == 2154 || epsg == 3857 || epsg == 3035 || epsg == 27572
+        || (epsg >= 32601 && epsg <= 32660)
+        || (epsg >= 32701 && epsg <= 32760)
+        || (epsg >= 25828 && epsg <= 25838)
+        || (epsg >= 3942 && epsg <= 3950)
+}
+
+priv fn linear_unit_info(code: i64) -> Option<(str, f64)> {
+    match code {
+        9001 => .Some(("metre", 1.0)),
+        9002 => .Some(("foot", 0.3048)),
+        9003 => .Some(("us_survey_foot", 1200.0 / 3937.0)),
+        9036 => .Some(("kilometre", 1000.0)),
+        _ => .None,
+    }
+}
+
+priv fn angular_unit_name(code: i64) -> str {
+    match code {
+        9101 => "radian",
+        9102 => "degree",
+        9103 => "arc_minute",
+        9104 => "arc_second",
+        _ => "degree",
+    }
+}
+
+priv fn sha256_hex(data: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(data)
+    let digest = h.finish()
+    let hex_chars = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(64)
+    for i in 0..32 {
+        let b = digest[i].to_u64()
+        out.push_byte(hex_chars.byte(b >> 4))
+        out.push_byte(hex_chars.byte(b & 15))
+    }
+    out.to_str() ?? ""
+}
+
+pub fn inspect_geotiff_bytes(file_label: str, data: [u8]) -> GeoTiffInfo fails { GeoTiffError } {
+    let (le, tags) = parse_ifd(data)?
+    let width = tag_u64_first(data, le, tags, 256, 0)
+    let height = tag_u64_first(data, le, tags, 257, 0)
+    if width == 0 || height == 0 {
+        fail GeoTiffError { code: "bad_tiff", message: "Missing ImageWidth/ImageLength" }
+    }
+    let bps = tag_u64_first(data, le, tags, 258, 8).to_u16()
+    let sf = tag_u64_first(data, le, tags, 339, 1).to_u16()
+
+    // Parse GeoKeyDirectory (34735)
+    let int_keys: Map<u64, i64> = Map.new()
+    let str_keys: Map<u64, str> = Map.new()
+    let ascii_params = match find_tag(tags, 34737) {
+        .Some(t) => tag_ascii(data, t),
+        .None => "",
+    }
+    if find_tag(tags, 34735) is .Some(gkd_tag) {
+        let vals = tag_u64_list(data, le, gkd_tag)
+        if vals.len() >= 4 {
+            let num_keys = vals[3]
+            for idx in 0..num_keys {
+                let base = 4 + idx * 4
+                if base + 3 >= vals.len() { break }
+                let kid = vals[base]
+                let loc = vals[base + 1]
+                let cnt = vals[base + 2]
+                let off = vals[base + 3]
+                if loc == 0 {
+                    int_keys.insert(kid, off.to_i64())
+                } else if loc == 34737 && !ascii_params.is_empty() && off < ascii_params.len() {
+                    let end = if off + cnt > ascii_params.len() { ascii_params.len() } else { off + cnt }
+                    let raw_s = ascii_params[off..end].trim()
+                    let clean_s = if raw_s.ends_with("|") {
+                        raw_s[0..(raw_s.len() - 1)].trim()
+                    } else {
+                        raw_s
+                    }
+                    str_keys.insert(kid, move clean_s)
+                }
+            }
+        }
+    }
+
+    // CRS resolution matching geo.py
+    let model_type: Option<str> = match int_keys.lookup(1024) {
+        .Some(1) => .Some("projected"),
+        .Some(2) => .Some("geographic"),
+        .Some(3) => .Some("geocentric"),
+        _ => .None,
+    }
+    let raster_type: Option<str> = match int_keys.lookup(1025) {
+        .Some(1) => .Some("area"),
+        .Some(2) => .Some("point"),
+        _ => .None,
+    }
+    let epsg: Option<i64> = .None
+    if model_type == .Some("projected") {
+        if int_keys.lookup(3072) is .Some(c) {
+            if c >= 1024 && c <= 32766 { epsg = .Some(c) }
+        }
+    } else if model_type == .Some("geographic") {
+        if int_keys.lookup(2048) is .Some(c) {
+            if c >= 1024 && c <= 32766 { epsg = .Some(c) }
+        }
+    } else if int_keys.lookup(3072) is .Some(c) {
+        if c >= 1024 && c <= 32766 {
+            epsg = .Some(c)
+            model_type = .Some("projected")
+        }
+    } else if int_keys.lookup(2048) is .Some(c) {
+        if c >= 1024 && c <= 32766 {
+            epsg = .Some(c)
+            model_type = .Some("geographic")
+        }
+    }
+
+    let citation: Option<str> = match str_keys.lookup(3073) {
+        .Some(s) => .Some(move s),
+        .None => match str_keys.lookup(2049) {
+            .Some(s) => .Some(move s),
+            .None => str_keys.lookup(1026),
+        },
+    }
+
+    let linear_unit: Option<str> = .None
+    let to_metres: Option<f64> = .None
+    let angular_unit: Option<str> = .None
+    if model_type == .Some("geographic") {
+        let code = int_keys.lookup(2054) ?? 9102
+        angular_unit = .Some(angular_unit_name(code))
+    } else if model_type == .Some("projected") {
+        if int_keys.lookup(3076) is .Some(lcode) {
+            if linear_unit_info(lcode) is .Some((uname, mult)) {
+                linear_unit = .Some(move uname)
+                to_metres = .Some(mult)
+            }
+        } else if epsg is .Some(ec) {
+            if is_known_metric_epsg(ec) {
+                linear_unit = .Some("metre")
+                to_metres = .Some(1.0)
+            }
+        }
+    }
+
+    // Geotransform: ModelPixelScale(33550) + ModelTiepoint(33922) or ModelTransformation(34264)
+    let spacing: Option<Vec<f64>> = .None
+    let origin: Option<Vec<f64>> = .None
+    let has_rot = false
+
+    if find_tag(tags, 33550) is .Some(ps_tag) {
+        let ps = tag_f64_list(data, le, ps_tag)
+        if ps.len() >= 2 {
+            let sx = std.f64.abs(ps[0])
+            let sy = std.f64.abs(ps[1])
+            if sx > 0.0 && sy > 0.0 && std.f64.is_finite(sx) && std.f64.is_finite(sy) {
+                spacing = .Some([sx, sy])
+                if find_tag(tags, 33922) is .Some(tp_tag) {
+                    let tp = tag_f64_list(data, le, tp_tag)
+                    if tp.len() >= 6 {
+                        let ox = tp[3] - tp[0] * sx
+                        let oy = tp[4] + tp[1] * sy
+                        if std.f64.is_finite(ox) && std.f64.is_finite(oy) {
+                            origin = .Some([ox, oy])
+                        }
+                    }
+                }
+            }
+        }
+    } else if find_tag(tags, 34264) is .Some(mt_tag) {
+        let m = tag_f64_list(data, le, mt_tag)
+        if m.len() >= 16 {
+            let dx = std.f64.hypot(m[0], m[4])
+            let dy = std.f64.hypot(m[1], m[5])
+            has_rot = std.f64.abs(m[1]) > 1e-12 || std.f64.abs(m[4]) > 1e-12
+            if dx > 0.0 && dy > 0.0 {
+                spacing = .Some([dx, dy])
+            }
+            origin = .Some([m[3], m[7]])
+        }
+    }
+
+    // GDAL_NODATA (42113)
+    let nodata_tag: Option<f64> = match find_tag(tags, 42113) {
+        .Some(nt) => {
+            let txt = tag_ascii(data, nt).trim()
+            if txt.is_empty() {
+                .None
+            } else {
+                match try std.num.parse_f64(txt) {
+                    .Ok(v) => if std.f64.is_finite(v) { .Some(v) } else { .None },
+                    .Err(_) => .None,
+                }
+            }
+        },
+        .None => .None,
+    }
+
+    let pixel_spacing_m: Option<Vec<f64>> = .None
+    let extent_m: Option<Vec<f64>> = .None
+    if spacing is .Some(sp) {
+        if to_metres is .Some(mult) {
+            let dx_m = std.f64.round_ties_even(sp[0] * mult * 1000000.0) / 1000000.0
+            let dy_m = std.f64.round_ties_even(sp[1] * mult * 1000000.0) / 1000000.0
+            let ex_m = std.f64.round_ties_even(width.to_f64() * dx_m * 10000.0) / 10000.0
+            let ey_m = std.f64.round_ties_even(height.to_f64() * dy_m * 10000.0) / 10000.0
+            pixel_spacing_m = .Some([dx_m, dy_m])
+            extent_m = .Some([ex_m, ey_m])
+        }
+    }
+
+    GeoTiffInfo {
+        file: file_label.clone(),
+        raster_px: [width, height],
+        dtype: dtype_name(bps, sf),
+        crs: GeoCrs {
+            model_type: move model_type,
+            epsg: epsg,
+            citation: move citation,
+            linear_unit: move linear_unit,
+            angular_unit: move angular_unit,
+            raster_type: move raster_type,
+        },
+        pixel_spacing: move spacing,
+        pixel_spacing_m: move pixel_spacing_m,
+        extent_m: move extent_m,
+        origin: move origin,
+        has_rotation: has_rot,
+        nodata_tag: nodata_tag,
+    }
+}
+
+pub fn auto_width_for_fit(info: view GeoTiffInfo, fit: str) -> (Option<f64>, str) {
+    if info.crs.model_type == .Some("geographic") {
+        return (.None, "geographic CRS in degrees: reproject to metres or pass width_m explicitly")
+    }
+    if info.crs.model_type != .Some("projected") {
+        return (.None, "no projected CRS found: pass width_m and relief_m explicitly")
+    }
+    let .Some(sp) = info.pixel_spacing_m else {
+        return (.None, "missing geotransform or linear unit: pass width_m explicitly")
+    }
+    if sp.len() != 2 {
+        return (.None, "missing geotransform or linear unit: pass width_m explicitly")
+    }
+    if info.has_rotation {
+        return (.None, "rotated/sheared geotransform: pass width_m explicitly")
+    }
+    let dx = sp[0]
+    let dy = sp[1]
+    if dx <= 0.0 || dy <= 0.0 || !std.f64.is_finite(dx) || !std.f64.is_finite(dy) {
+        return (.None, "invalid pixel spacing: pass width_m explicitly")
+    }
+    let hi = if dx > dy { dx } else { dy }
+    if std.f64.abs(dx - dy) / hi > 0.01 {
+        return (.None, "anisotropic pixel spacing (${dx} m x ${dy} m): pass width_m explicitly")
+    }
+    let w = info.raster_px[0]
+    let h = info.raster_px[1]
+    if w != h && fit == "stretch" {
+        return (.None, "rectangular DEM stretched to square: pass width_m explicitly")
+    }
+    let side = if fit == "crop" {
+        if w < h { w } else { h }
+    } else {
+        if w > h { w } else { h }
+    }
+    let avg = 0.5 * (dx + dy)
+    let width_m = std.f64.round_ties_even(side.to_f64() * avg * 10000.0) / 10000.0
+    if w == h {
+        (.Some(width_m), "projected square DEM (${w} px x ${avg} m)")
+    } else {
+        (.Some(width_m), "projected rectangular DEM (${w}x${h} px, $fit to ${side} px x ${avg} m)")
+    }
+}
+
+pub fn inspect_dem_bytes(file_label: str, data: [u8], fit: str) -> DemInspectResult fails { GeoTiffError } {
+    if fit != "crop" && fit != "pad" && fit != "stretch" {
+        fail GeoTiffError { code: "bad_fit", message: "fit '$fit' must be pad, crop, or stretch" }
+    }
+    let info = inspect_geotiff_bytes(file_label, data)?
+    let img = decode_tiff(data)?
+    let nodata_count: u64 = 0
+    let low: f64 = 1e30
+    let high: f64 = -1e30
+    let have_valid = false
+    for i in 0..img.pixels_f64.len() {
+        let v = img.pixels_f64[i]
+        let is_empty = !std.f64.is_finite(v) || v < -11000.0 || v > 9000.0
+            || match info.nodata_tag {
+                .Some(nd) => v == nd,
+                .None => false,
+            }
+        if is_empty {
+            nodata_count += 1
+        } else {
+            have_valid = true
+            if v < low { low = v }
+            if v > high { high = v }
+        }
+    }
+    if !have_valid {
+        fail GeoTiffError { code: "bad_image", message: "$file_label holds no elevation data" }
+    }
+    let relief_m = high - low
+    if relief_m < 1e-6 {
+        fail GeoTiffError { code: "flat_image", message: "$file_label is flat (${low} m)" }
+    }
+    let (auto_w, reason) = auto_width_for_fit(info, fit)
+    DemInspectResult {
+        file: info.file,
+        raster_px: info.raster_px,
+        dtype: info.dtype,
+        crs: info.crs,
+        pixel_spacing: info.pixel_spacing,
+        pixel_spacing_m: info.pixel_spacing_m,
+        extent_m: info.extent_m,
+        origin: info.origin,
+        has_rotation: info.has_rotation,
+        nodata_tag: info.nodata_tag,
+        sha256: sha256_hex(data),
+        nodata_count: nodata_count,
+        base_altitude_m: low,
+        max_altitude_m: high,
+        relief_m: relief_m,
+        uint16_step_m: relief_m / 65535.0,
+        fit: fit.clone(),
+        auto_width_m: auto_w,
+        auto_scale_reason: move reason,
+    }
+}

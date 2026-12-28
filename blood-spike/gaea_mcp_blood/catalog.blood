@@ -1,0 +1,240 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct CatalogNodeEntry {
+    pub name: str
+    pub description: str
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct CatalogParamEntry {
+    pub name: str
+    pub param_type: str
+    pub description: str
+    pub enum_values: Vec<str>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct CatalogNodeDetail {
+    pub name: str
+    pub description: str
+    pub params: Vec<CatalogParamEntry>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct CatalogExampleEntry {
+    pub name: str
+    pub path: str
+    pub nodes: u64
+    pub resolution: i64
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct CatalogPresetEntry {
+    pub name: str
+    pub about: str
+    pub builtin: bool
+}
+
+priv fn load_nodes_json_bytes(cfg: view AppConfig) -> Vec<u8> needs { std.sys.Fs } fails { TerrainError } {
+    let help = join_win(cfg.gaea_path, "Resources\\Documentation\\Help.json")
+    let path = if file_exists(help) { help } else { join_win(cfg.gaea_path, "Resources\\Nodes.json") }
+    let raw_opt: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let .Some(raw) = raw_opt else {
+        fail TerrainError { code: "missing_catalog", message: "Nodes.json/Help.json not found" }
+    }
+    raw
+}
+
+priv fn collect_terrain_files(dir: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    let .Some(entries) = entries_opt else { return }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let full = join_win(dir, e.name)
+        if e.kind == .Dir {
+            collect_terrain_files(full, mut out)
+        } else if e.name.ends_with(".terrain") {
+            out.push(move full)
+        }
+    }
+}
+
+priv fn extract_node_detail(n: std.json.DocNode) -> CatalogNodeDetail {
+    let name = match n.get("Name") { .Some(v) => v.as_str() ?? "", .None => "" }
+    let desc = match n.get("Description") { .Some(v) => v.as_str() ?? "", .None => "" }
+    let params: Vec<CatalogParamEntry> = []
+    if n.get("Flubs") is .Some(flubs) {
+        let it = flubs.elems()
+        while it.next(flubs) is .Some(f) {
+            let is_group = match f.get("IsGroup") { .Some(v) => v.as_bool() ?? false, .None => false }
+            let ftype = match f.get("Type") { .Some(v) => v.as_str() ?? "", .None => "" }
+            if is_group || ftype.is_empty() || ftype == "Command" {
+                continue
+            }
+            let pname = match f.get("Name") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let pdesc = match f.get("Description") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let evals: Vec<str> = []
+            if f.get("Flubs") is .Some(sub) {
+                let sit = sub.elems()
+                while sit.next(sub) is .Some(sf) {
+                    if sf.get("Name") is .Some(sn) {
+                        if sn.as_str() is .Some(sv) { evals.push(move sv) }
+                    }
+                }
+            }
+            params.push(CatalogParamEntry {
+                name: move pname,
+                param_type: move ftype,
+                description: move pdesc,
+                enum_values: move evals,
+            })
+        }
+    }
+    CatalogNodeDetail { name: move name, description: move desc, params: move params }
+}
+
+pub fn catalog_tool_action(
+    action: str,
+    name: Option<str>,
+    search: Option<str>,
+    limit: u64,
+    detail: bool,
+) -> str needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    if !cfg.gaea_found {
+        return "{\"ok\":false,\"code\":\"gaea_not_found\",\"message\":\"Gaea not found\",\"fix\":\"$GAEA_NOT_FOUND_FIX\"}"
+    }
+
+    if action == "list_nodes" {
+        let raw_nodes = load_nodes_json_bytes(cfg) catch {
+            TerrainError { .. } => return "{\"ok\":false,\"code\":\"missing_catalog\",\"message\":\"Nodes.json/Help.json not found\"}"
+        }
+        let doc = parse_terrain_doc(raw_nodes) catch {
+            TerrainError { .. } => return "{\"ok\":false,\"code\":\"bad_catalog\",\"message\":\"Nodes.json/Help.json parse failed\"}"
+        }
+        let root = doc.root()
+        let key = norm_key(search ?? "")
+        let found: Vec<CatalogNodeEntry> = []
+        let it = root.elems()
+        while it.next(root) is .Some(n) {
+            let nname = match n.get("Name") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let ndesc = match n.get("Description") { .Some(v) => v.as_str() ?? "", .None => "" }
+            if nname.is_empty() { continue }
+            if key.is_empty() || norm_key(nname).contains(key) || norm_key(ndesc).contains(key) {
+                found.push(CatalogNodeEntry { name: move nname, description: move ndesc })
+            }
+        }
+        let cap = if limit > 0 && limit < found.len() { limit } else { found.len() }
+        if detail {
+            let trimmed = found.slice(0, cap)
+            return std.json.encode(trimmed)
+        }
+        let names: Vec<str> = []
+        for i in 0..cap { names.push(found[i].name.clone()) }
+        "${found.len()} nodes matched:\n${std.text.join(names, ", ")}"
+    } else if action == "describe_node" {
+        let .Some(target) = name else {
+            return "{\"ok\":false,\"code\":\"missing_name\",\"message\":\"describe_node needs name\"}"
+        }
+        let raw_nodes = load_nodes_json_bytes(cfg) catch {
+            TerrainError { .. } => return "{\"ok\":false,\"code\":\"missing_catalog\",\"message\":\"Nodes.json/Help.json not found\"}"
+        }
+        let doc = parse_terrain_doc(raw_nodes) catch {
+            TerrainError { .. } => return "{\"ok\":false,\"code\":\"bad_catalog\",\"message\":\"Nodes.json/Help.json parse failed\"}"
+        }
+        let key = norm_key(target)
+        let root = doc.root()
+        let it = root.elems()
+        while it.next(root) is .Some(n) {
+            let nname = match n.get("Name") { .Some(v) => v.as_str() ?? "", .None => "" }
+            if norm_key(nname) == key {
+                let d = extract_node_detail(n)
+                if detail {
+                    return std.json.encode(d)
+                }
+                let pnames: Vec<str> = []
+                for i in 0..d.params.len() {
+                    pnames.push("${d.params[i].name}(${d.params[i].param_type})")
+                }
+                return "${d.name}: ${d.description}\nParams (${d.params.len()}): ${std.text.join(pnames, ", ")}"
+            }
+        }
+        "{\"ok\":false,\"code\":\"unknown_node\",\"message\":\"No node named '$target'\"}"
+    } else if action == "search_examples" {
+        let ex_g3 = join_win(cfg.gaea_path, "Resources\\Examples")
+        let ex_dir = if file_exists(ex_g3) { ex_g3 } else { join_win(cfg.gaea_path, "Examples") }
+        let files: Vec<str> = []
+        collect_terrain_files(ex_dir, mut files)
+        let key = norm_key(search ?? "")
+        let found: Vec<CatalogExampleEntry> = []
+        for i in 0..files.len() {
+            let fp = files[i]
+            let parts = fp.split("\\")
+            let fname = if parts.is_empty() { fp.clone() } else { parts[parts.len() - 1].clone() }
+            let stem = if fname.ends_with(".terrain") { fname[0..(fname.len() - 8)].clone() } else { fname }
+            let raw_opt: Option<Vec<u8>> = try std.sys.Fs.read(fp)
+            let .Some(raw) = raw_opt else { continue }
+            let doc_res = try parse_terrain_doc(raw)
+            let .Ok(doc) = doc_res else { continue }
+            let sum_res = try summarize_doc(doc)
+            let .Ok(s) = sum_res else { continue }
+            let matched = if key.is_empty() || norm_key(stem).contains(key) {
+                true
+            } else {
+                for t in 0..s.types.len() {
+                    if norm_key(s.types[t].kind).contains(key) { break true }
+                } else {
+                    false
+                }
+            }
+            if matched {
+                found.push(CatalogExampleEntry {
+                    name: move stem,
+                    path: fp.clone(),
+                    nodes: s.nodes,
+                    resolution: s.resolution,
+                })
+            }
+        }
+        let cap = if limit > 0 && limit < found.len() { limit } else { found.len() }
+        if detail {
+            return std.json.encode(found.slice(0, cap))
+        }
+        let rows: Vec<str> = []
+        for i in 0..cap {
+            rows.push("${found[i].name} (${found[i].nodes} nodes, ${found[i].resolution}px)")
+        }
+        "${found.len()} examples:\n${std.text.join(rows, "\n")}"
+    } else if action == "list_presets" {
+        let builtins = embedded_presets()
+        if name is .Some(pname) {
+            let key = norm_key(pname)
+            for i in 0..builtins.len() {
+                if norm_key(builtins[i].name) == key {
+                    return builtins[i].json.clone()
+                }
+            }
+            return "{\"ok\":false,\"code\":\"unknown_preset\",\"message\":\"No preset named '$pname'\"}"
+        }
+        let out: Vec<CatalogPresetEntry> = []
+        for i in 0..builtins.len() {
+            let pdoc_res = try std.json.Doc.parse(builtins[i].json)
+            let about = match pdoc_res {
+                .Ok(d) => match d.root().get("about") { .Some(v) => v.as_str() ?? "", .None => "" },
+                .Err(_) => "",
+            }
+            out.push(CatalogPresetEntry { name: builtins[i].name.clone(), about: move about, builtin: true })
+        }
+        if detail {
+            return std.json.encode(out)
+        }
+        let rows: Vec<str> = []
+        for i in 0..out.len() { rows.push("${out[i].name}: ${out[i].about}") }
+        "${out.len()} presets:\n${std.text.join(rows, "\n")}"
+    } else if action == "list_modifiers" {
+        "Modifiers: Clamp, Slope (Mask by Slope), Warp, Strong, Influence, Difference, Height (Mask by Height), Clip, Blur, Invert, Curve, Equalize, Terrace, BiasGain, Autolevel, Remap, Drop, Fold, Quake, Sharpen"
+    } else {
+        "{\"ok\":false,\"code\":\"bad_action\",\"message\":\"unknown catalog action '$action'\"}"
+    }
+}

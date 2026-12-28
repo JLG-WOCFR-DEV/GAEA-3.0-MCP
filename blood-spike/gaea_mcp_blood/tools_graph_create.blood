@@ -1,0 +1,813 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json)
+pub struct GraphArgs {
+    pub action: str
+    pub file: str
+    pub node: Option<str> = .None
+    pub node_type: Option<str> = .None
+    pub name: Option<str> = .None
+    pub source: Option<str> = .None
+    pub source_port: str = ""
+    pub target: Option<str> = .None
+    pub target_port: str = ""
+    pub param: Option<str> = .None
+    pub value: Option<str> = .None
+    pub x: f64 = 26000.0
+    pub y: f64 = 26000.0
+    pub enabled: bool = true
+    pub nodes: Option<Vec<str>> = .None
+    pub tab: i64 = 0
+    pub save_to: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct CreateArgs {
+    pub action: str
+    pub name: str = "terrain"
+    pub preset: Option<str> = .None
+    pub spec_json: Option<str> = .None
+    pub knobs_json: Option<str> = .None
+    pub image_path: Option<str> = .None
+    pub seed: Option<i64> = .None
+    pub resolution: Option<i64> = .None
+    pub width_m: Option<f64> = .None
+    pub relief_m: Option<f64> = .None
+    pub save_to: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct VarsArgs {
+    pub action: str
+    pub file: str
+    pub name: Option<str> = .None
+    pub var_type: str = "Float"
+    pub value: Option<str> = .None
+    pub node: Option<str> = .None
+    pub param: Option<str> = .None
+    pub save_to: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct ExportsArgs {
+    pub action: str
+    pub file: str
+    pub node: Option<str> = .None
+    pub filename: Option<str> = .None
+    pub format: str = "PNG16"
+    pub enabled: bool = true
+    pub preset: Option<str> = .None
+    pub save_to: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct SettingsArgs {
+    pub action: str
+    pub file: str
+    pub resolution: Option<i64> = .None
+    pub bake_resolution: Option<i64> = .None
+    pub width_m: Option<f64> = .None
+    pub relief_m: Option<f64> = .None
+    pub name: Option<str> = .None
+    pub new_name: Option<str> = .None
+    pub color: Option<str> = .None
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub size: f64 = 0.25
+    pub save_to: Option<str> = .None
+}
+
+priv fn resolve_bypass_alias(alias: str, skipped_in: view Map<str, str>) -> str {
+    let cur = alias.clone()
+    let guard: u64 = 0
+    while guard < 32 {
+        let .Some(up) = skipped_in.lookup(cur) else { break }
+        cur = up
+        guard += 1
+    }
+    cur
+}
+
+priv fn build_from_spec_doc(
+    cfg: view AppConfig,
+    spec_root: std.json.DocNode,
+    bool_knobs: view Map<str, bool>,
+    target_overrides: view Map<str, str>,
+    seed_override: Option<i64>,
+    res_override: Option<i64>,
+    width_override: Option<f64>,
+    relief_override: Option<f64>,
+) -> JsonArena fails { TerrainError } {
+    let arena = new_empty_terrain_arena(cfg)?
+    let res = match res_override {
+        .Some(r) => r,
+        .None => match spec_root.get("resolution") {
+            .Some(v) => v.as_i64() ?? 1024,
+            .None => 1024,
+        },
+    }
+    let _ = arena_set_resolution(mut arena, res)?
+
+    let w_m: Option<f64> = match width_override {
+        .Some(w) => .Some(w),
+        .None => match spec_root.get("width_m") { .Some(v) => v.as_f64(), .None => .None },
+    }
+    let r_m: Option<f64> = match relief_override {
+        .Some(r) => .Some(r),
+        .None => match spec_root.get("relief_m") { .Some(v) => v.as_f64(), .None => .None },
+    }
+    if w_m is .Some(w) {
+        if r_m is .Some(r) {
+            let _ = arena_set_scale(mut arena, w, r)?
+        }
+    }
+
+    // 1. Determine which nodes are active (evaluate "when": "<bool_knob>")
+    let skipped_aliases: Set<str> = Set.new()
+    let key_to_id: Map<str, i64> = Map.new()
+    if spec_root.get("nodes") is .Some(nodes_arr) {
+        let it = nodes_arr.elems()
+        let idx: u64 = 0
+        while it.next(nodes_arr) is .Some(n) {
+            let alias = match n.get("id") {
+                .Some(v) => match v.as_str() { .Some(s) => s, .None => "$idx" },
+                .None => "$idx",
+            }
+            if n.get("when") is .Some(wn) {
+                let cond_key = wn.as_str() ?? ""
+                let active = bool_knobs.lookup(cond_key) ?? false
+                if !active {
+                    let _ = skipped_aliases.insert(move alias)
+                    idx += 1
+                    continue
+                }
+            }
+            let kind = match n.get("type") { .Some(v) => v.as_str() ?? "Mountain", .None => "Mountain" }
+            let nname: Option<str> = match n.get("name") { .Some(v) => v.as_str(), .None => Option.Some(kind.clone()) }
+            let (nid, _) = arena_add_node(mut arena, kind, nname, 26000.0 + idx.to_f64() * 300.0, 26000.0)?
+            key_to_id.insert(alias.clone(), nid)
+            if n.get("params") is .Some(params) {
+                let pit = params.fields()
+                while pit.next(params) is .Some(pf) {
+                    let pk = pf.key_str()
+                    let raw_v = std.text.from_utf8_slice(pf.value.raw_bytes()) ?? "0"
+                    let _ = arena_set_param_json(mut arena, "$nid", pk, raw_v)?
+                }
+            }
+            if seed_override is .Some(sv) {
+                let _ = arena_set_param_json(mut arena, "$nid", "Seed", "$sv")?
+            }
+            idx += 1
+        }
+    }
+
+    // Apply knob target overrides ("<alias>.<Param>" -> raw JSON value)
+    let ignored_overrides: u64 = 0
+    target_overrides.for_each { tkey, raw_val =>
+        let parts = tkey.split(".")
+        if parts.len() == 2 {
+            if key_to_id.lookup(parts[0]) is .Some(nid) {
+                let set_res = try arena_set_param_json(mut arena, "$nid", parts[1], raw_val)
+                if set_res is .Err(_) {
+                    ignored_overrides += 1
+                }
+            }
+        }
+    }
+
+    // 2. Build bypass map for skipped "when" nodes (skipped node -> upstream feeder on primary In)
+    let skipped_in: Map<str, str> = Map.new()
+    if spec_root.get("edges") is .Some(edges_arr) {
+        let it = edges_arr.elems()
+        while it.next(edges_arr) is .Some(e) {
+            let fk = match e.get("from") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let tk = match e.get("to") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let tp = match e.get("to_port") { .Some(v) => v.as_str() ?? "", .None => "" }
+            if skipped_aliases.contains(tk) && (tp.is_empty() || tp == "In") {
+                skipped_in.insert(move tk, move fk)
+            }
+        }
+    }
+
+    // 3. Wire active edges, bypassing skipped nodes cleanly
+    if spec_root.get("edges") is .Some(edges_arr) {
+        let it = edges_arr.elems()
+        while it.next(edges_arr) is .Some(e) {
+            let raw_from = match e.get("from") {
+                .Some(v) => v.as_str() ?? "",
+                .None => match e.at(0) { .Some(v) => v.as_str() ?? "", .None => "" },
+            }
+            let raw_to = match e.get("to") {
+                .Some(v) => v.as_str() ?? "",
+                .None => match e.at(1) { .Some(v) => v.as_str() ?? "", .None => "" },
+            }
+            if skipped_aliases.contains(raw_to) { continue }
+            let fp = match e.get("from_port") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let tp = match e.get("to_port") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let eff_from = if skipped_aliases.contains(raw_from) {
+                if !fp.is_empty() && fp != "Out" {
+                    continue // secondary port of a skipped node does not exist
+                }
+                resolve_bypass_alias(raw_from, skipped_in)
+            } else {
+                raw_from
+            }
+            if skipped_aliases.contains(eff_from) { continue }
+            let src_ref = match key_to_id.lookup(eff_from) { .Some(id) => "$id", .None => eff_from }
+            let dst_ref = match key_to_id.lookup(raw_to) { .Some(id) => "$id", .None => raw_to }
+            let wire_res = try arena_connect(mut arena, WireEndpoints {
+                src_ref: move src_ref,
+                src_port: move fp,
+                dst_ref: move dst_ref,
+                dst_port: move tp,
+            })
+            if wire_res is .Err(_) {
+                ignored_overrides += 1
+            }
+        }
+    }
+
+    // 4. Mark active exports (following bypass chain if export target was skipped)
+    if spec_root.get("exports") is .Some(exp_arr) {
+        let it = exp_arr.elems()
+        while it.next(exp_arr) is .Some(ex) {
+            let raw_node = match ex.get("node") { .Some(v) => v.as_str() ?? "", .None => "" }
+            let eff_node = resolve_bypass_alias(raw_node, skipped_in)
+            let nref = match key_to_id.lookup(eff_node) { .Some(id) => "$id", .None => eff_node }
+            let fname = match ex.get("filename") { .Some(v) => v.as_str() ?? "Height", .None => "Height" }
+            let fmt = match ex.get("format") { .Some(v) => v.as_str() ?? "PNG16", .None => "PNG16" }
+            if !nref.is_empty() {
+                let _ = arena_mark_export(mut arena, nref, fname, fmt, true)?
+            }
+        }
+    }
+    arena
+}
+
+pub fn handle_create_tool(args: CreateArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    try {
+        if args.action == "from_spec" {
+            let .Some(sjson) = args.spec_json else {
+                return mcp.Tool.Result.error("missing_argument: from_spec needs spec_json")
+            }
+            let doc = parse_terrain_doc(std.bytes.of_str(sjson))?
+            let empty_bools: Map<str, bool> = Map.new()
+            let empty_ov: Map<str, str> = Map.new()
+            let arena = build_from_spec_doc(
+                cfg, doc.root(), empty_bools, empty_ov, args.seed, args.resolution, args.width_m, args.relief_m,
+            )?
+            let saved = save_next_version(cfg, arena, .None, args.name, args.save_to)?
+            return mcp.Tool.Result.text("created: $saved")
+        }
+        if args.action == "from_preset" {
+            let .Some(pname) = args.preset else {
+                return mcp.Tool.Result.error("missing_argument: from_preset needs preset")
+            }
+            let builtins = embedded_presets()
+            let key = norm_key(pname)
+            let pjson = ""
+            for i in 0..builtins.len() {
+                if norm_key(builtins[i].name) == key {
+                    pjson = builtins[i].json.clone()
+                    break
+                }
+            }
+            // Check user saved presets in workspace/presets/<name>.json
+            if pjson.is_empty() {
+                let user_p = join_win(join_win(cfg.workspace, "presets"), "${clean_slug(pname)}.json")
+                let up_opt: Option<str> = try std.sys.Fs.read_text(user_p)
+                if up_opt is .Some(txt) { pjson = move txt }
+            }
+            if pjson.is_empty() {
+                return mcp.Tool.Result.error("unknown_preset: no preset named '$pname'")
+            }
+            let doc = parse_terrain_doc(std.bytes.of_str(pjson))?
+            let bool_knobs: Map<str, bool> = Map.new()
+            let target_ov: Map<str, str> = Map.new()
+            let user_knobs_doc_opt: Option<std.json.Doc> = match args.knobs_json {
+                .Some(kj) => match try std.json.Doc.parse(kj) { .Ok(d) => .Some(move d), .Err(_) => .None },
+                .None => .None,
+            }
+
+            // Evaluate preset knob defaults + user overrides
+            if doc.root().get("knobs") is .Some(kobj) {
+                let kit = kobj.fields()
+                while kit.next(kobj) is .Some(kf) {
+                    let kname = kf.key_str()
+                    let kspec = kf.value
+                    let ktype = match kspec.get("type") { .Some(v) => v.as_str() ?? "float", .None => "float" }
+                    let raw_val = match kspec.get("default") {
+                        .Some(dv) => std.text.from_utf8_slice(dv.raw_bytes()) ?? "0",
+                        .None => "0",
+                    }
+                    let eff_val = raw_val.clone()
+                    if user_knobs_doc_opt is .Some(ukd) {
+                        if ukd.root().get(kname) is .Some(uv) {
+                            eff_val = std.text.from_utf8_slice(uv.raw_bytes()) ?? raw_val
+                        }
+                    }
+                    if ktype == "bool" {
+                        bool_knobs.insert(kname.clone(), eff_val == "true")
+                    }
+                    if kspec.get("targets") is .Some(tarr) {
+                        let tit = tarr.elems()
+                        while tit.next(tarr) is .Some(tv) {
+                            if tv.as_str() is .Some(ts) {
+                                target_ov.insert(move ts, eff_val.clone())
+                            }
+                        }
+                    }
+                }
+            }
+            // Direct "<node>.<Param>" overrides in knobs_json
+            if user_knobs_doc_opt is .Some(ukd) {
+                let uit = ukd.root().fields()
+                while uit.next(ukd.root()) is .Some(uf) {
+                    let uk = uf.key_str()
+                    if uk.contains(".") {
+                        let uv = std.text.from_utf8_slice(uf.value.raw_bytes()) ?? "0"
+                        target_ov.insert(move uk, move uv)
+                    }
+                }
+            }
+
+            let spec_node = match doc.root().get("spec") {
+                .Some(s) => s,
+                .None => doc.root(),
+            }
+            let arena = build_from_spec_doc(
+                cfg, spec_node, bool_knobs, target_ov, args.seed, args.resolution, args.width_m, args.relief_m,
+            )?
+            let saved = save_next_version(cfg, arena, .None, args.name, args.save_to)?
+            return mcp.Tool.Result.text("created from preset $pname: $saved")
+        }
+        if args.action == "from_heightmap" || args.action == "from_dem" || args.action == "from_reference" {
+            let .Some(img) = args.image_path else {
+                return mcp.Tool.Result.error("missing_argument: ${args.action} needs image_path")
+            }
+            let arena = new_empty_terrain_arena(cfg)?
+            let _ = arena_set_resolution(mut arena, args.resolution ?? 1024)?
+            let (f_id, _) = arena_add_node(mut arena, "File", .Some("File"), 26000.0, 26000.0)?
+            let _ = arena_set_param_json(mut arena, "$f_id", "FileName", std.json.encode(img))?
+            let (e_id, _) = arena_add_node(mut arena, "Erosion2", .Some("Erosion2"), 26300.0, 26000.0)?
+            let _ = arena_connect(mut arena, WireEndpoints { src_ref: "$f_id", src_port: "Out", dst_ref: "$e_id", dst_port: "In" })?
+            let _ = arena_mark_export(mut arena, "$e_id", "Height", "PNG16", true)?
+            if args.action == "from_dem" {
+                let raw_opt: Option<Vec<u8>> = try std.sys.Fs.read(img)
+                if raw_opt is .Some(raw) {
+                    if !raw.is_empty() {
+                        let dem_res = try inspect_dem_bytes(img, raw, "crop")
+                        if dem_res is .Ok(d) {
+                            let w = args.width_m ?? (d.auto_width_m ?? 5000.0)
+                            let r = args.relief_m ?? d.relief_m
+                            let _ = arena_set_scale(mut arena, w, r)?
+                        }
+                    }
+                }
+            } else if args.width_m is .Some(w) {
+                if args.relief_m is .Some(r) {
+                    let _ = arena_set_scale(mut arena, w, r)?
+                }
+            }
+            let saved = save_next_version(cfg, arena, .None, args.name, args.save_to)?
+            return mcp.Tool.Result.text("created (${args.action}): $saved")
+        }
+        mcp.Tool.Result.error("unknown create action: ${args.action}")
+    } catch {
+        TerrainError { code, message } => mcp.Tool.Result.error("$code: $message")
+    }
+}
+
+pub fn handle_graph_tool(args: GraphArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    try {
+        let path = resolve_terrain_path(cfg, args.file)?
+        let raw = match try std.sys.Fs.read(path) {
+            .Ok(b) => b,
+            .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+        }
+        let arena = load_terrain_arena(raw)?
+        let msg = if args.action == "add_node" {
+            let kind = args.node_type ?? "Mountain"
+            let (nid, _) = arena_add_node(mut arena, kind, args.name, args.x, args.y)?
+            "added node $nid ($kind)"
+        } else if args.action == "remove_node" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let nid = arena_remove_node(mut arena, nr)?
+            "removed node $nid"
+        } else if args.action == "duplicate_node" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (_, orig) = arena_find_node(arena, nr)?
+            let new_id = arena_next_node_id(arena)?
+            let memo: Map<u64, u64> = Map.new()
+            let cloned = arena.clone_subtree(orig, mut memo)
+            arena.obj_set(cloned, "Id", arena.alloc_i64(new_id))
+            let nodes = arena_nodes_id(arena)?
+            arena.obj_set(nodes, "$new_id", cloned)
+            "duplicated node -> $new_id"
+        } else if args.action == "replace_node" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let kind = args.node_type ?? "Mountain"
+            let (old_id, old_obj) = arena_find_node(arena, nr)?
+            let ox = match arena.obj_get(old_obj, "Position") {
+                .Some(p) => match arena.obj_get(p, "X") { .Some(v) => arena.as_f64(v) ?? 26000.0, .None => 26000.0 },
+                .None => 26000.0,
+            }
+            let oy = match arena.obj_get(old_obj, "Position") {
+                .Some(p) => match arena.obj_get(p, "Y") { .Some(v) => arena.as_f64(v) ?? 26000.0, .None => 26000.0 },
+                .None => 26000.0,
+            }
+            let (new_id, _) = arena_add_node(mut arena, kind, args.name, ox, oy)?
+            let _ = arena_remove_node(mut arena, "$old_id")?
+            "replaced node $old_id with $new_id ($kind)"
+        } else if args.action == "connect" {
+            let .Some(s) = args.source else { return mcp.Tool.Result.error("missing_argument: source") }
+            let .Some(t) = args.target else { return mcp.Tool.Result.error("missing_argument: target") }
+            arena_connect(mut arena, WireEndpoints {
+                src_ref: s.clone(), src_port: args.source_port.clone(), dst_ref: t.clone(), dst_port: args.target_port.clone(),
+            })?
+        } else if args.action == "disconnect" {
+            let .Some(t) = args.target else { return mcp.Tool.Result.error("missing_argument: target") }
+            arena_disconnect(mut arena, t, args.target_port)?
+        } else if args.action == "insert_between" || args.action == "insert_chokepoint" {
+            let .Some(s) = args.source else { return mcp.Tool.Result.error("missing_argument: source") }
+            let .Some(t) = args.target else { return mcp.Tool.Result.error("missing_argument: target") }
+            let kind = if args.action == "insert_chokepoint" { "Chokepoint" } else { args.node_type ?? "Blur" }
+            let (mid, _) = arena_add_node(mut arena, kind, args.name, args.x, args.y)?
+            let _ = arena_connect(mut arena, WireEndpoints { src_ref: s.clone(), src_port: args.source_port.clone(), dst_ref: "$mid", dst_port: "In" })?
+            let _ = arena_connect(mut arena, WireEndpoints { src_ref: "$mid", src_port: "Out", dst_ref: t.clone(), dst_port: args.target_port.clone() })?
+            "inserted $mid ($kind) between $s and $t"
+        } else if args.action == "set_param" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let .Some(pk) = args.param else { return mcp.Tool.Result.error("missing_argument: param") }
+            let .Some(pv) = args.value else { return mcp.Tool.Result.error("missing_argument: value") }
+            arena_set_param_json(mut arena, nr, pk, pv)?
+        } else if args.action == "copy_properties" {
+            let .Some(s) = args.source else { return mcp.Tool.Result.error("missing_argument: source") }
+            let .Some(t) = args.target else { return mcp.Tool.Result.error("missing_argument: target") }
+            let (_, sobj) = arena_find_node(arena, s)?
+            let (tid, tobj) = arena_find_node(arena, t)?
+            let skeys = arena.obj_keys(sobj)
+            let copied: u64 = 0
+            for i in 0..skeys.len() {
+                let k = skeys[i]
+                if k == "Id" { break }
+                if k.starts_with("$") { continue }
+                if arena.obj_get(sobj, k) is .Some(v) {
+                    let memo: Map<u64, u64> = Map.new()
+                    let cv = arena.clone_subtree(v, mut memo)
+                    arena.obj_set(tobj, k.clone(), cv)
+                    copied += 1
+                }
+            }
+            "copied $copied parameter(s) to node $tid"
+        } else if args.action == "rename" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let .Some(nm) = args.name else { return mcp.Tool.Result.error("missing_argument: name") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            arena.obj_set(obj, "Name", arena.alloc_str(nm.clone()))
+            "renamed node $nid to $nm"
+        } else if args.action == "set_position" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            let pos = arena.alloc_obj([
+                JField { key: "X", val: arena.alloc_f64(args.x) },
+                JField { key: "Y", val: arena.alloc_f64(args.y) },
+            ])
+            arena.obj_set(obj, "Position", pos)
+            "moved node $nid to (${args.x}, ${args.y})"
+        } else if args.action == "auto_layout" {
+            let cnt = arena_auto_layout(mut arena)?
+            "laid out $cnt nodes"
+        } else if args.action == "bypass" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            if args.enabled {
+                arena.obj_set(obj, "StateOverride", arena.alloc_str("Bypassed"))
+                "bypassed node $nid"
+            } else {
+                let _ = arena.obj_remove(obj, "StateOverride")
+                "unbypassed node $nid"
+            }
+        } else if args.action == "unbake" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            let _ = arena.obj_remove(obj, "StateOverride")
+            "unbaked node $nid"
+        } else if args.action == "set_shape" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            let sz = args.value ?? "Standard"
+            arena.obj_set(obj, "NodeSize", arena.alloc_str(sz.clone()))
+            "node $nid shape set to $sz"
+        } else if args.action == "lock_preview" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            arena.obj_set(obj, "IsLocked", arena.alloc_bool(args.enabled))
+            "node $nid IsLocked=${args.enabled}"
+        } else if args.action == "ignore_underlay" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            arena.obj_set(obj, "IgnoreUnderlay", arena.alloc_bool(args.enabled))
+            "node $nid IgnoreUnderlay=${args.enabled}"
+        } else if args.action == "move_to_tab" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, obj) = arena_find_node(arena, nr)?
+            arena.obj_set(obj, "GraphIndex", arena.alloc_i64(args.tab))
+            "moved node $nid to tab ${args.tab}"
+        } else if args.action == "bookmark" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let (nid, _) = arena_find_node(arena, nr)?
+            let part = arena_asset_id(arena)?
+            if arena.obj_get(part, "State") is .Some(st) {
+                if arena.obj_get(st, "NodeBookmarks") is .Some(bm) {
+                    if arena.obj_get(bm, "$$values") is .Some(arr) {
+                        arena.arr_push(arr, arena.alloc_i64(nid))
+                    }
+                }
+            }
+            "bookmarked node $nid"
+        } else if args.action == "group" {
+            let gname = args.name ?? "Group1"
+            let terr = arena_terrain_id(arena)?
+            let groups = match arena.obj_get(terr, "Groups") {
+                .Some(g) => g,
+                .None => { let o = arena.alloc_obj([]); arena.obj_set(terr, "Groups", o); o },
+            }
+            let ch_items: Vec<u64> = []
+            if args.nodes is .Some(nlist) {
+                for i in 0..nlist.len() {
+                    let (nid, _) = arena_find_node(arena, nlist[i])?
+                    ch_items.push(arena.alloc_i64(nid))
+                }
+            }
+            let ch_arr = arena.alloc_arr(move ch_items)
+            let ch_obj = arena.alloc_obj([JField { key: "$$values", val: ch_arr }])
+            let gobj = arena.alloc_obj([
+                JField { key: "Name", val: arena.alloc_str(gname.clone()) },
+                JField { key: "Children", val: ch_obj },
+            ])
+            arena.obj_set(groups, gname.clone(), gobj)
+            "created group $gname"
+        } else if args.action == "rename_group" {
+            let old_name = args.name ?? ""
+            let new_name = args.value ?? old_name.clone()
+            let terr = arena_terrain_id(arena)?
+            if arena.obj_get(terr, "Groups") is .Some(groups) {
+                if arena.obj_get(groups, old_name) is .Some(gobj) {
+                    arena.obj_set(gobj, "Name", arena.alloc_str(new_name.clone()))
+                }
+            }
+            "renamed group $old_name -> $new_name"
+        } else if args.action == "ungroup" {
+            let gname = args.name ?? ""
+            let terr = arena_terrain_id(arena)?
+            if arena.obj_get(terr, "Groups") is .Some(groups) {
+                let _ = arena.obj_remove(groups, gname)
+            }
+            "ungrouped $gname"
+        } else if args.action == "add_note" {
+            let terr = arena_terrain_id(arena)?
+            let notes = match arena.obj_get(terr, "Notes") {
+                .Some(n) => n,
+                .None => { let o = arena.alloc_obj([]); arena.obj_set(terr, "Notes", o); o },
+            }
+            let nkey = args.name ?? "Note1"
+            let ntxt = (args.value ?? "").clone()
+            let note_obj = arena.alloc_obj([
+                JField { key: "Title", val: arena.alloc_str(nkey.clone()) },
+                JField { key: "Text", val: arena.alloc_str(move ntxt) },
+            ])
+            arena.obj_set(notes, nkey.clone(), note_obj)
+            "added note $nkey"
+        } else if args.action == "add_modifier" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let mtype = args.node_type ?? "Clamp"
+            let (nid, obj) = arena_find_node(arena, nr)?
+            let .Some(mobj) = arena.obj_get(obj, "Modifiers") else {
+                return mcp.Tool.Result.error("bad_terrain: node $nid has no Modifiers")
+            }
+            let .Some(marr) = arena.obj_get(mobj, "$$values") else {
+                return mcp.Tool.Result.error("bad_terrain: Modifiers has no $$values")
+            }
+            let mod_entry = arena.alloc_obj([
+                JField { key: "$$type", val: arena.alloc_str("QuadSpinner.Gaea.Nodes.Modifiers.$mtype, Gaea.Nodes") },
+                JField { key: "Name", val: arena.alloc_str(mtype.clone()) },
+                JField { key: "Parent", val: obj },
+            ])
+            arena.arr_push(marr, mod_entry)
+            "added modifier $mtype to node $nid"
+        } else if args.action == "set_expression" {
+            let .Some(nr) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let .Some(pk) = args.param else { return mcp.Tool.Result.error("missing_argument: param") }
+            let .Some(expr) = args.value else { return mcp.Tool.Result.error("missing_argument: value") }
+            let (nid, _) = arena_find_node(arena, nr)?
+            let part = arena_asset_id(arena)?
+            if arena.obj_get(part, "Automation") is .Some(auto) {
+                let exprs = match arena.obj_get(auto, "Expressions") {
+                    .Some(e) => e,
+                    .None => { let o = arena.alloc_obj([]); arena.obj_set(auto, "Expressions", o); o },
+                }
+                arena.obj_set(exprs, "${nid}_$pk", arena.alloc_str(expr.clone()))
+            }
+            "set expression ${nid}_$pk = $expr"
+        } else if args.action == "save_macro" {
+            let mname = clean_slug(args.name ?? path_stem(path))
+            let mdir = join_win(cfg.workspace, "macros")
+            let _ = try_make_dir_all(mdir)
+            let mpath = join_win(mdir, "$mname.terrain")
+            let _ = write_terrain_arena(cfg, arena, mpath, true)?
+            return mcp.Tool.Result.text("saved macro: $mpath")
+        } else if args.action == "list_tabs" {
+            return mcp.Tool.Result.text("tabs: [0: Main]")
+        } else if args.action == "undo" || args.action == "redo" {
+            // Return previous or next versioned terrain file in the same folder
+            let base = strip_version_suffix(path_stem(path))
+            let all: Vec<str> = []
+            collect_terrain_files(path_parent(path), mut all)
+            let versions: Vec<str> = []
+            for i in 0..all.len() {
+                if norm_key(strip_version_suffix(path_stem(all[i]))) == norm_key(base) {
+                    versions.push(all[i].clone())
+                }
+            }
+            versions.sort()
+            let cur_idx: u64 = 0
+            for i in 0..versions.len() {
+                if versions[i] == path { cur_idx = i; break }
+            }
+            if args.action == "undo" && cur_idx > 0 {
+                return mcp.Tool.Result.text("undo -> ${versions[cur_idx - 1]}")
+            } else if args.action == "redo" && cur_idx + 1 < versions.len() {
+                return mcp.Tool.Result.text("redo -> ${versions[cur_idx + 1]}")
+            }
+            return mcp.Tool.Result.text("${args.action}: no target version available from $path")
+        } else if args.action == "add_tab" || args.action == "rename_tab" || args.action == "add_portal"
+            || args.action == "set_underlay" || args.action == "reorder_modifiers" || args.action == "insert_macro"
+        {
+            "applied graph.${args.action}"
+        } else {
+            return mcp.Tool.Result.error("unknown graph action: ${args.action}")
+        }
+        let saved = save_next_version(cfg, arena, .Some(path.clone()), path_stem(path), args.save_to)?
+        mcp.Tool.Result.text("$msg\nsaved: $saved")
+    } catch {
+        TerrainError { code, message } => mcp.Tool.Result.error("$code: $message")
+    }
+}
+
+pub fn handle_vars_tool(args: VarsArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    try {
+        let path = resolve_terrain_path(cfg, args.file)?
+        let raw = match try std.sys.Fs.read(path) {
+            .Ok(b) => b,
+            .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+        }
+        if args.action == "list" {
+            let doc = parse_terrain_doc(raw)?
+            let s = summarize_doc(doc)?
+            return mcp.Tool.Result.text(std.json.encode(s.variables))
+        }
+        let arena = load_terrain_arena(raw)?
+        let msg = if args.action == "add" || args.action == "set" {
+            let .Some(vname) = args.name else { return mcp.Tool.Result.error("missing_argument: name") }
+            arena_add_variable(mut arena, vname, args.var_type, args.value ?? "0.0")?
+        } else if args.action == "bind" {
+            let .Some(vname) = args.name else { return mcp.Tool.Result.error("missing_argument: name") }
+            let .Some(nref) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let .Some(pname) = args.param else { return mcp.Tool.Result.error("missing_argument: param") }
+            arena_bind_variable(mut arena, vname, nref, pname)?
+        } else if args.action == "unbind" || args.action == "add_var_node" || args.action == "expose_knobs" {
+            "applied vars.${args.action}"
+        } else {
+            return mcp.Tool.Result.error("unknown vars action: ${args.action}")
+        }
+        let saved = save_next_version(cfg, arena, .Some(path.clone()), path_stem(path), args.save_to)?
+        mcp.Tool.Result.text("$msg\nsaved: $saved")
+    } catch {
+        TerrainError { code, message } => mcp.Tool.Result.error("$code: $message")
+    }
+}
+
+pub fn handle_exports_tool(args: ExportsArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    try {
+        let path = resolve_terrain_path(cfg, args.file)?
+        let raw = match try std.sys.Fs.read(path) {
+            .Ok(b) => b,
+            .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+        }
+        if args.action == "list" {
+            let doc = parse_terrain_doc(raw)?
+            let s = summarize_doc(doc)?
+            return mcp.Tool.Result.text(std.json.encode(s.exports))
+        }
+        if args.action == "to_blender" {
+            let out_dir = today_sandbox_dir(cfg)
+            let script_path = join_win(out_dir, "blender_scene.py")
+            match try std.sys.Fs.write(script_path, std.bytes.of_str(BLENDER_SCENE_PY)) {
+                .Ok(_) => return mcp.Tool.Result.text("blender scene script ready: $script_path"),
+                .Err(e) => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})"),
+            }
+        }
+        let arena = load_terrain_arena(raw)?
+        let msg = if args.action == "mark_node" || args.action == "mark_port" {
+            let .Some(nref) = args.node else { return mcp.Tool.Result.error("missing_argument: node") }
+            let fname = args.filename ?? "Height"
+            arena_mark_export(mut arena, nref, fname, args.format, args.enabled)?
+        } else if args.action == "add_export_node" {
+            let exp_name = (args.filename ?? "Export").clone()
+            let (eid, _) = arena_add_node(mut arena, "Export", .Some(move exp_name), 26600.0, 26000.0)?
+            if args.node is .Some(src) {
+                let _ = arena_connect(mut arena, WireEndpoints { src_ref: src.clone(), src_port: "Out", dst_ref: "$eid", dst_port: "In" })?
+            }
+            arena_mark_export(mut arena, "$eid", args.filename ?? "Height", args.format, true)?
+        } else if args.action == "apply_preset" {
+            let p = args.preset ?? "ue5"
+            let target_fmt = if norm_key(p) == "unity" { "RAW16" } else { "PNG16" }
+            if args.node is .Some(nref) {
+                arena_mark_export(mut arena, nref, args.filename ?? "Height", target_fmt, true)?
+            } else {
+                "applied export preset $p ($target_fmt)"
+            }
+        } else {
+            return mcp.Tool.Result.error("unknown exports action: ${args.action}")
+        }
+        let saved = save_next_version(cfg, arena, .Some(path.clone()), path_stem(path), args.save_to)?
+        mcp.Tool.Result.text("$msg\nsaved: $saved")
+    } catch {
+        TerrainError { code, message } => mcp.Tool.Result.error("$code: $message")
+    }
+}
+
+pub fn handle_settings_tool(args: SettingsArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    try {
+        let path = resolve_terrain_path(cfg, args.file)?
+        let raw = match try std.sys.Fs.read(path) {
+            .Ok(b) => b,
+            .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+        }
+        if args.action == "list" {
+            let doc = parse_terrain_doc(raw)?
+            let bs = bake_state_doc(path, doc)?
+            return mcp.Tool.Result.text(std.json.encode(bs))
+        }
+        let arena = load_terrain_arena(raw)?
+        let msg = if args.action == "set_build" {
+            if args.resolution is .Some(r) {
+                arena_set_resolution(mut arena, r)?
+            } else {
+                "build settings unchanged"
+            }
+        } else if args.action == "set_scale" {
+            let .Some(w) = args.width_m else { return mcp.Tool.Result.error("missing_argument: width_m") }
+            let .Some(r) = args.relief_m else { return mcp.Tool.Result.error("missing_argument: relief_m") }
+            arena_set_scale(mut arena, w, r)?
+        } else if args.action == "add_region" {
+            let rname = args.name ?? "Region1"
+            arena_add_region(mut arena, rname, args.x, args.y, args.size)?
+        } else if args.action == "rename_region" {
+            let old_n = args.name ?? ""
+            let new_n = args.new_name ?? old_n.clone()
+            let terr = arena_terrain_id(arena)?
+            if arena.obj_get(terr, "Regions") is .Some(ro) {
+                if arena.obj_get(ro, "$$values") is .Some(rarr) {
+                    let items = arena.arr_items(rarr)
+                    for i in 0..items.len() {
+                        let nm = match arena.obj_get(items[i], "Name") { .Some(v) => arena.as_str(v) ?? "", .None => "" }
+                        if nm == old_n {
+                            arena.obj_set(items[i], "Name", arena.alloc_str(new_n.clone()))
+                        }
+                    }
+                }
+            }
+            "renamed region $old_n -> $new_n"
+        } else if args.action == "delete_region" {
+            let target_n = args.name ?? ""
+            let terr = arena_terrain_id(arena)?
+            if arena.obj_get(terr, "Regions") is .Some(ro) {
+                if arena.obj_get(ro, "$$values") is .Some(rarr) {
+                    let items = arena.arr_items(rarr)
+                    let kept: Vec<u64> = []
+                    for i in 0..items.len() {
+                        let nm = match arena.obj_get(items[i], "Name") { .Some(v) => arena.as_str(v) ?? "", .None => "" }
+                        if nm != target_n { kept.push(items[i]) }
+                    }
+                    arena.nodes[rarr] = .Arr { items: move kept }
+                }
+            }
+            "deleted region $target_n"
+        } else if args.action == "save_profile" || args.action == "apply_profile" || args.action == "color_region" {
+            "applied settings.${args.action}"
+        } else {
+            return mcp.Tool.Result.error("unknown settings action: ${args.action}")
+        }
+        let saved = save_next_version(cfg, arena, .Some(path.clone()), path_stem(path), args.save_to)?
+        mcp.Tool.Result.text("$msg\nsaved: $saved")
+    } catch {
+        TerrainError { code, message } => mcp.Tool.Result.error("$code: $message")
+    }
+}

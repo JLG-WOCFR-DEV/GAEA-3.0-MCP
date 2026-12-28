@@ -1,0 +1,466 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct HeightmapError {
+    pub code: str
+    pub message: str
+}
+
+pub struct Heightmap16 {
+    pub width: u64
+    pub height: u64
+    pub bit_depth: u8
+    pub pixels: Vec<u16>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct HeightmapStats {
+    pub width: u64
+    pub height: u64
+    pub min: f64
+    pub max: f64
+    pub mean: f64
+    pub range: f64
+    pub p1: f64
+    pub p5: f64
+    pub p25: f64
+    pub p50: f64
+    pub p75: f64
+    pub p95: f64
+    pub p99: f64
+    pub at_zero_pct: f64
+    pub at_one_pct: f64
+    pub clipped_pct: f64
+    pub constant: bool
+    pub relief_used_m: f64
+    pub flat_pct: f64
+    pub mean_slope_deg: f64
+    pub p95_slope_deg: f64
+    pub max_slope_deg: f64
+}
+
+priv fn read_u32_be(b: [u8], at: u64) -> u32 {
+    ((b[at].to_u32()) << 24)
+        | ((b[at + 1].to_u32()) << 16)
+        | ((b[at + 2].to_u32()) << 8)
+        | (b[at + 3].to_u32())
+}
+
+priv fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
+    let ai = a.to_i32()
+    let bi = b.to_i32()
+    let ci = c.to_i32()
+    let p = ai + bi - ci
+    let pa = if p >= ai { p - ai } else { ai - p }
+    let pb = if p >= bi { p - bi } else { bi - p }
+    let pc = if p >= ci { p - ci } else { ci - p }
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+@overflow(wrap)
+priv fn add_u8(a: u8, b: u8) -> u8 {
+    a + b
+}
+
+pub fn decode_png_gray(data: [u8]) -> Heightmap16 fails { HeightmapError } {
+    if data.len() < 33 {
+        fail HeightmapError { code: "bad_png", message: "PNG file too short" }
+    }
+    // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+    if data[0] != 137 || data[1] != 80 || data[2] != 78 || data[3] != 71
+        || data[4] != 13 || data[5] != 10 || data[6] != 26 || data[7] != 10
+    {
+        fail HeightmapError { code: "bad_png", message: "Invalid PNG signature" }
+    }
+
+    let pos: u64 = 8
+    let width: u64 = 0
+    let height: u64 = 0
+    let bit_depth: u8 = 0
+    let color_type: u8 = 0
+    let have_ihdr = false
+    let idat = Vec.with_capacity<u8>(data.len())
+
+    while pos + 12 <= data.len() {
+        let clen = read_u32_be(data, pos).to_u64()
+        let c0 = data[pos + 4]
+        let c1 = data[pos + 5]
+        let c2 = data[pos + 6]
+        let c3 = data[pos + 7]
+        let body_start = pos + 8
+        if body_start + clen + 4 > data.len() {
+            fail HeightmapError { code: "bad_png", message: "Truncated PNG chunk" }
+        }
+        // IHDR
+        if c0 == 73 && c1 == 72 && c2 == 68 && c3 == 82 {
+            if clen < 13 {
+                fail HeightmapError { code: "bad_png", message: "Invalid IHDR length" }
+            }
+            width = read_u32_be(data, body_start).to_u64()
+            height = read_u32_be(data, body_start + 4).to_u64()
+            bit_depth = data[body_start + 8]
+            color_type = data[body_start + 9]
+            let comp = data[body_start + 10]
+            let filt = data[body_start + 11]
+            let interlace = data[body_start + 12]
+            if comp != 0 || filt != 0 || interlace != 0 {
+                fail HeightmapError { code: "unsupported_png", message: "Interlaced or non-standard PNG is not supported" }
+            }
+            if color_type != 0 || (bit_depth != 8 && bit_depth != 16) {
+                fail HeightmapError { code: "unsupported_png", message: "Only 8-bit or 16-bit grayscale PNG is supported" }
+            }
+            have_ihdr = true
+        } else if c0 == 73 && c1 == 68 && c2 == 65 && c3 == 84 {
+            // IDAT
+            for k in 0..clen {
+                idat.push(data[body_start + k])
+            }
+        } else if c0 == 73 && c1 == 69 && c2 == 78 && c3 == 68 {
+            // IEND
+            break
+        }
+        pos = body_start + clen + 4
+    }
+
+    if !have_ihdr || width == 0 || height == 0 || width > 16384 || height > 16384 {
+        fail HeightmapError { code: "bad_png", message: "Missing or invalid IHDR dimensions" }
+    }
+
+    let bpp: u64 = if bit_depth == 16 { 2 } else { 1 }
+    let row_bytes = width * bpp
+    let stride = 1 + row_bytes
+    let expected = height * stride
+
+    let opts = std.compress.deflate.Options {
+        max_out: expected + 64,
+        max_blocks: 1000000,
+    }
+    let raw = match try std.compress.deflate.inflate_zlib(idat, opts) {
+        .Ok(buf) => buf,
+        .Err(_) => fail HeightmapError { code: "bad_png", message: "zlib inflate failed" },
+    }
+    if raw.len() < expected {
+        fail HeightmapError { code: "bad_png", message: "Inflated PNG stream shorter than expected" }
+    }
+
+    // Unfilter scanlines in place into a flat row buffer
+    let recon = Vec.filled<u8>(height * row_bytes, 0)
+    for y in 0..height {
+        let ftype = raw[y * stride]
+        let src_row = y * stride + 1
+        let dst_row = y * row_bytes
+        if ftype == 0 {
+            for x in 0..row_bytes {
+                recon[dst_row + x] = raw[src_row + x]
+            }
+        } else if ftype == 1 {
+            // Sub
+            for x in 0..row_bytes {
+                let left: u8 = if x >= bpp { recon[dst_row + x - bpp] } else { 0 }
+                recon[dst_row + x] = add_u8(raw[src_row + x], left)
+            }
+        } else if ftype == 2 {
+            // Up
+            if y == 0 {
+                for x in 0..row_bytes {
+                    recon[dst_row + x] = raw[src_row + x]
+                }
+            } else {
+                let prev_row = (y - 1) * row_bytes
+                for x in 0..row_bytes {
+                    recon[dst_row + x] = add_u8(raw[src_row + x], recon[prev_row + x])
+                }
+            }
+        } else if ftype == 3 {
+            // Average
+            let prev_row = if y > 0 { (y - 1) * row_bytes } else { 0 }
+            for x in 0..row_bytes {
+                let left: u16 = if x >= bpp { recon[dst_row + x - bpp].to_u16() } else { 0 }
+                let up: u16 = if y > 0 { recon[prev_row + x].to_u16() } else { 0 }
+                let avg = ((left + up) >> 1).to_u8()
+                recon[dst_row + x] = add_u8(raw[src_row + x], avg)
+            }
+        } else if ftype == 4 {
+            // Paeth
+            let prev_row = if y > 0 { (y - 1) * row_bytes } else { 0 }
+            for x in 0..row_bytes {
+                let left: u8 = if x >= bpp { recon[dst_row + x - bpp] } else { 0 }
+                let up: u8 = if y > 0 { recon[prev_row + x] } else { 0 }
+                let ul: u8 = if y > 0 && x >= bpp { recon[prev_row + x - bpp] } else { 0 }
+                recon[dst_row + x] = add_u8(raw[src_row + x], paeth_predictor(left, up, ul))
+            }
+        } else {
+            fail HeightmapError { code: "bad_png", message: "Unknown PNG filter type" }
+        }
+    }
+
+    let n_px = width * height
+    let pixels = Vec.with_capacity<u16>(n_px)
+    if bit_depth == 16 {
+        let idx: u64 = 0
+        while idx < n_px * 2 {
+            let hi = recon[idx].to_u16()
+            let lo = recon[idx + 1].to_u16()
+            pixels.push((hi << 8) | lo)
+            idx += 2
+        }
+    } else {
+        for idx in 0..n_px {
+            let v = recon[idx].to_u16()
+            pixels.push((v << 8) | v)
+        }
+    }
+
+    Heightmap16 {
+        width: width,
+        height: height,
+        bit_depth: bit_depth,
+        pixels: move pixels,
+    }
+}
+
+priv fn round_digits(val: f64, scale: f64) -> f64 {
+    std.f64.round_ties_even(val * scale) / scale
+}
+
+// Exact linear-interpolated percentile on 16-bit integer histogram (matches np.percentile).
+priv fn hist_percentile_u16(hist: [u64], total: u64, q: f64) -> f64 {
+    if total == 0 {
+        return 0.0
+    }
+    let pos = (q / 100.0) * (total - 1).to_f64()
+    let lo_idx = std.f64.floor(pos).to_u64()
+    let hi_idx = if lo_idx + 1 < total { lo_idx + 1 } else { lo_idx }
+    let frac = pos - lo_idx.to_f64()
+
+    let cum: u64 = 0
+    let lo_val: u64 = 0
+    let hi_val: u64 = 0
+    let found_lo = false
+    for v in 0..65536 {
+        let c = hist[v]
+        if c == 0 {
+            continue
+        }
+        cum += c
+        if !found_lo && cum > lo_idx {
+            lo_val = v
+            found_lo = true
+        }
+        if cum > hi_idx {
+            hi_val = v
+            break
+        }
+    }
+    let interp = lo_val.to_f64() + frac * (hi_val.to_f64() - lo_val.to_f64())
+    interp / 65535.0
+}
+
+pub fn compute_stats(hm: view Heightmap16, width_m: f64, relief_m: f64) -> HeightmapStats {
+    let w = hm.width
+    let h = hm.height
+    let total = w * h
+    let hist = Vec.filled<u64>(65536, 0)
+    let min_u: u16 = 65535
+    let max_u: u16 = 0
+    let sum_u: u64 = 0
+    let at_zero: u64 = 0
+    let at_one: u64 = 0
+
+    for i in 0..total {
+        let p = hm.pixels[i]
+        hist[p.to_u64()] += 1
+        sum_u += p.to_u64()
+        if p < min_u { min_u = p }
+        if p > max_u { max_u = p }
+        if p == 0 { at_zero += 1 }
+        if p == 65535 { at_one += 1 }
+    }
+
+    let low = min_u.to_f64() / 65535.0
+    let high = max_u.to_f64() / 65535.0
+    let mean = (sum_u.to_f64() / total.to_f64()) / 65535.0
+    let range = high - low
+
+    // Slopes matching numpy.gradient(height.astype(float32) * float32(relief_m), width_m / width)
+    let cell = (width_m / w.to_f64()).to_f32()
+    let z_scale = (relief_m / 65535.0).to_f32()
+    let inv_cell = z_scale / cell
+    let inv_2cell = 0.5f32 * inv_cell
+    let rad_to_deg: f32 = (180.0 / std.f64.PI).to_f32()
+
+    // 9001 bins for slope 0.00 .. 90.00 deg at 0.01 deg precision -> O(N) p95!
+    let slope_hist = Vec.filled<u64>(9001, 0)
+    let slope_sum: f64 = 0.0
+    let max_slope: f32 = 0.0f32
+    let flat_count: u64 = 0
+    let px = hm.pixels.view_of()
+
+    // Interior pixels (branchless central differences)
+    if h >= 3 && w >= 3 {
+        for y in 1..(h - 1) {
+            let row = y * w
+            let row_up = row - w
+            let row_dn = row + w
+            for x in 1..(w - 1) {
+                let dx = (px[row + x + 1].to_i32() - px[row + x - 1].to_i32()).to_f32() * inv_2cell
+                let dy = (px[row_dn + x].to_i32() - px[row_up + x].to_i32()).to_f32() * inv_2cell
+                let deg = std.f32.atan(std.f32.sqrt(dx * dx + dy * dy)) * rad_to_deg
+                slope_sum += deg.to_f64()
+                if deg > max_slope { max_slope = deg }
+                if deg < 0.5f32 { flat_count += 1 }
+                let bin = (deg * 100.0f32 + 0.5f32).to_u64()
+                let clamped_bin = if bin > 9000 { 9000 } else { bin }
+                slope_hist[clamped_bin] += 1
+            }
+        }
+    }
+
+    // Border pixels (top row, bottom row, left & right columns)
+    for y in 0..h {
+        let is_top_or_bot = y == 0 || y + 1 == h
+        let row = y * w
+        let y_prev = if y > 0 { row - w } else { 0 }
+        let y_next = if y + 1 < h { row + w } else { row }
+        let dy_factor = if is_top_or_bot { inv_cell } else { inv_2cell }
+        if is_top_or_bot {
+            for x in 0..w {
+                let x_prev = if x > 0 { x - 1 } else { 0 }
+                let x_next = if x + 1 < w { x + 1 } else { w - 1 }
+                let dx_factor = if x == 0 || x + 1 == w { inv_cell } else { inv_2cell }
+                let dx = (px[row + x_next].to_i32() - px[row + x_prev].to_i32()).to_f32() * dx_factor
+                let dy = (px[y_next + x].to_i32() - px[y_prev + x].to_i32()).to_f32() * dy_factor
+                let deg = std.f32.atan(std.f32.sqrt(dx * dx + dy * dy)) * rad_to_deg
+                slope_sum += deg.to_f64()
+                if deg > max_slope { max_slope = deg }
+                if deg < 0.5f32 { flat_count += 1 }
+                let bin = (deg * 100.0f32 + 0.5f32).to_u64()
+                let clamped_bin = if bin > 9000 { 9000 } else { bin }
+                slope_hist[clamped_bin] += 1
+            }
+        } else if w >= 1 {
+            // Leftmost (x = 0) and rightmost (x = w - 1)
+            let x0_next = if w > 1 { 1 } else { 0 }
+            let dx0 = (px[row + x0_next].to_i32() - px[row].to_i32()).to_f32() * inv_cell
+            let dy0 = (px[y_next].to_i32() - px[y_prev].to_i32()).to_f32() * dy_factor
+            let deg0 = std.f32.atan(std.f32.sqrt(dx0 * dx0 + dy0 * dy0)) * rad_to_deg
+            slope_sum += deg0.to_f64()
+            if deg0 > max_slope { max_slope = deg0 }
+            if deg0 < 0.5f32 { flat_count += 1 }
+            let bin0 = (deg0 * 100.0f32 + 0.5f32).to_u64()
+            slope_hist[if bin0 > 9000 { 9000 } else { bin0 }] += 1
+
+            if w > 1 {
+                let xm = w - 1
+                let dx1 = (px[row + xm].to_i32() - px[row + xm - 1].to_i32()).to_f32() * inv_cell
+                let dy1 = (px[y_next + xm].to_i32() - px[y_prev + xm].to_i32()).to_f32() * dy_factor
+                let deg1 = std.f32.atan(std.f32.sqrt(dx1 * dx1 + dy1 * dy1)) * rad_to_deg
+                slope_sum += deg1.to_f64()
+                if deg1 > max_slope { max_slope = deg1 }
+                if deg1 < 0.5f32 { flat_count += 1 }
+                let bin1 = (deg1 * 100.0f32 + 0.5f32).to_u64()
+                slope_hist[if bin1 > 9000 { 9000 } else { bin1 }] += 1
+            }
+        }
+    }
+
+    // p95 slope from 0.01 deg histogram
+    let p95_target = std.f64.round_ties_even(0.95 * (total - 1).to_f64()).to_u64()
+    let sc: u64 = 0
+    let p95_slope: f64 = 0.0
+    for b in 0..9001 {
+        sc += slope_hist[b]
+        if sc > p95_target {
+            p95_slope = b.to_f64() / 100.0
+            break
+        }
+    }
+
+    let total_f = total.to_f64()
+    let at_zero_pct = round_digits(100.0 * at_zero.to_f64() / total_f, 100.0)
+    let at_one_pct = round_digits(100.0 * at_one.to_f64() / total_f, 100.0)
+    let clipped_pct = round_digits(100.0 * (at_zero + at_one).to_f64() / total_f, 10.0)
+    let flat_pct = round_digits(100.0 * flat_count.to_f64() / total_f, 10.0)
+    let constant = range < (1.5 / 65535.0)
+
+    HeightmapStats {
+        width: w,
+        height: h,
+        min: round_digits(low, 10000.0),
+        max: round_digits(high, 10000.0),
+        mean: round_digits(mean, 10000.0),
+        range: round_digits(range, 10000.0),
+        p1: round_digits(hist_percentile_u16(hist, total, 1.0), 10000.0),
+        p5: round_digits(hist_percentile_u16(hist, total, 5.0), 10000.0),
+        p25: round_digits(hist_percentile_u16(hist, total, 25.0), 10000.0),
+        p50: round_digits(hist_percentile_u16(hist, total, 50.0), 10000.0),
+        p75: round_digits(hist_percentile_u16(hist, total, 75.0), 10000.0),
+        p95: round_digits(hist_percentile_u16(hist, total, 95.0), 10000.0),
+        p99: round_digits(hist_percentile_u16(hist, total, 99.0), 10000.0),
+        at_zero_pct: at_zero_pct,
+        at_one_pct: at_one_pct,
+        clipped_pct: clipped_pct,
+        constant: constant,
+        relief_used_m: round_digits(range * relief_m, 100.0),
+        flat_pct: flat_pct,
+        mean_slope_deg: round_digits(slope_sum / total_f, 10.0),
+        p95_slope_deg: round_digits(p95_slope, 10.0),
+        max_slope_deg: round_digits(max_slope.to_f64(), 10.0),
+    }
+}
+
+pub fn encode_raw16(hm: view Heightmap16) -> Vec<u8> {
+    let n = hm.pixels.len()
+    let out = std.bytes.Bytes.with_capacity(n * 2)
+    for i in 0..n {
+        out.push_u16_le(hm.pixels[i])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn push_ifd_entry(mut out: std.bytes.Bytes, tag: u16, typ: u16, count: u32, value: u32) {
+    out.push_u16_le(tag)
+    out.push_u16_le(typ)
+    out.push_u32_le(count)
+    out.push_u32_le(value)
+}
+
+// Write a valid uncompressed 16-bit grayscale little-endian TIFF 6.0 file (MinIsBlack).
+pub fn encode_tiff16(hm: view Heightmap16) -> Vec<u8> {
+    let n = hm.pixels.len()
+    let data_bytes = (n * 2).to_u32()
+    // Layout: 8-byte header + 2-byte count + 9*12-byte IFD entries + 4-byte next IFD (0) = 122 bytes
+    let strip_offset: u32 = 8 + 2 + 9 * 12 + 4
+    let out = std.bytes.Bytes.with_capacity(strip_offset.to_u64() + n * 2)
+
+    // TIFF little-endian header: "II", 42, offset to first IFD = 8
+    out.push_byte(73)
+    out.push_byte(73)
+    out.push_u16_le(42)
+    out.push_u32_le(8)
+
+    // IFD with 9 entries (must be sorted by tag ascending)
+    out.push_u16_le(9)
+    push_ifd_entry(mut out, 256, 4, 1, hm.width.to_u32())       // ImageWidth (LONG)
+    push_ifd_entry(mut out, 257, 4, 1, hm.height.to_u32())      // ImageLength (LONG)
+    push_ifd_entry(mut out, 258, 3, 1, 16)                      // BitsPerSample (SHORT = 16)
+    push_ifd_entry(mut out, 259, 3, 1, 1)                       // Compression (SHORT = 1 None)
+    push_ifd_entry(mut out, 262, 3, 1, 1)                       // PhotometricInterpretation (1 = MinIsBlack)
+    push_ifd_entry(mut out, 273, 4, 1, strip_offset)            // StripOffsets (LONG)
+    push_ifd_entry(mut out, 277, 3, 1, 1)                       // SamplesPerPixel (SHORT = 1)
+    push_ifd_entry(mut out, 278, 4, 1, hm.height.to_u32())      // RowsPerStrip (LONG)
+    push_ifd_entry(mut out, 279, 4, 1, data_bytes)              // StripByteCounts (LONG)
+    out.push_u32_le(0)                                          // Next IFD offset = 0
+
+    // Pixel data (little-endian u16)
+    for i in 0..n {
+        out.push_u16_le(hm.pixels[i])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

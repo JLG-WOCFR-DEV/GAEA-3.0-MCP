@@ -1,0 +1,588 @@
+namespace gaea_mcp_blood
+
+// Full hydrological river finder & bed carver (port of core/river.py, Barnes et al. 2014 priority-flood).
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct RiverError {
+    pub code: str
+    pub message: str
+}
+
+pub struct RiverResult {
+    pub width: u64
+    pub height: u64
+    pub mask: Vec<bool>
+    pub level_m: Vec<f32>
+    pub has_level: Vec<bool>
+    pub course_r: Vec<u64>
+    pub course_c: Vec<u64>
+    pub profile_m: Vec<f32>
+    pub length_m: f64
+    pub fall_m: f64
+    pub covered: f64
+    pub area_m2: f64
+    pub notes: Vec<str>
+}
+
+@derive(Copy)
+priv struct FloodEntry {
+    level: f32
+    band: i32
+    walked: f32
+    cell: u64
+}
+
+priv fn flood_lt(a: FloodEntry, b: FloodEntry) -> bool {
+    if a.level != b.level { return a.level < b.level }
+    if a.band != b.band { return a.band < b.band }
+    if a.walked != b.walked { return a.walked < b.walked }
+    a.cell < b.cell
+}
+
+priv fn heap_push_flood(mut h: Vec<FloodEntry>, item: FloodEntry) {
+    h.push(item)
+    let i = h.len() - 1
+    while i > 0 {
+        let p = (i - 1) / 2
+        if flood_lt(h[i], h[p]) {
+            let tmp = h[p]
+            h[p] = h[i]
+            h[i] = tmp
+            i = p
+        } else {
+            break
+        }
+    }
+}
+
+priv fn heap_pop_flood(mut h: Vec<FloodEntry>) -> FloodEntry {
+    let top = h[0]
+    let last = h.pop() catch { NotFound => top }
+    if !h.is_empty() {
+        h[0] = last
+        let n = h.len()
+        let i: u64 = 0
+        while true {
+            let l = i * 2 + 1
+            let r = l + 1
+            let sm = i
+            if l < n && flood_lt(h[l], h[sm]) { sm = l }
+            if r < n && flood_lt(h[r], h[sm]) { sm = r }
+            if sm == i { break }
+            let tmp = h[i]
+            h[i] = h[sm]
+            h[sm] = tmp
+            i = sm
+        }
+    }
+    top
+}
+
+@derive(Copy)
+priv struct CarveEntry {
+    climbed: f32
+    level: f32
+    cell: u64
+}
+
+priv fn carve_lt(a: CarveEntry, b: CarveEntry) -> bool {
+    if a.climbed != b.climbed { return a.climbed < b.climbed }
+    a.cell < b.cell
+}
+
+priv fn heap_push_carve(mut h: Vec<CarveEntry>, item: CarveEntry) {
+    h.push(item)
+    let i = h.len() - 1
+    while i > 0 {
+        let p = (i - 1) / 2
+        if carve_lt(h[i], h[p]) {
+            let tmp = h[p]
+            h[p] = h[i]
+            h[i] = tmp
+            i = p
+        } else {
+            break
+        }
+    }
+}
+
+priv fn heap_pop_carve(mut h: Vec<CarveEntry>) -> CarveEntry {
+    let top = h[0]
+    let last = h.pop() catch { NotFound => top }
+    if !h.is_empty() {
+        h[0] = last
+        let n = h.len()
+        let i: u64 = 0
+        while true {
+            let l = i * 2 + 1
+            let r = l + 1
+            let sm = i
+            if l < n && carve_lt(h[l], h[sm]) { sm = l }
+            if r < n && carve_lt(h[r], h[sm]) { sm = r }
+            if sm == i { break }
+            let tmp = h[i]
+            h[i] = h[sm]
+            h[sm] = tmp
+            i = sm
+        }
+    }
+    top
+}
+
+priv fn build_edge_ring(rows: u64, cols: u64) -> (Vec<u64>, Vec<u64>) {
+    let er: Vec<u64> = []
+    let ec: Vec<u64> = []
+    for c in 0..cols { er.push(0); ec.push(c) }
+    for r in 1..rows { er.push(r); ec.push(cols - 1) }
+    if cols >= 2 {
+        let c = cols - 1
+        while c > 0 {
+            c -= 1
+            er.push(rows - 1)
+            ec.push(c)
+        }
+    }
+    if rows >= 2 {
+        let r = rows - 1
+        while r > 1 {
+            r -= 1
+            er.push(r)
+            ec.push(0)
+        }
+    }
+    (er, ec)
+}
+
+priv fn near_edge_cell(
+    x: f64,
+    y: f64,
+    rows: u64,
+    cols: u64,
+    low: [f32],
+    er: [u64],
+    ec: [u64],
+) -> (u64, u64) fails { RiverError } {
+    if x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0 {
+        fail RiverError { code: "bad_point", message: "Point ($x, $y) outside 0..1" }
+    }
+    let tr = y * (rows - 1).to_f64()
+    let tc = x * (cols - 1).to_f64()
+    let k_keep = if rows / 20 > 5 { rows / 20 } else { 5 }
+    let dists: Vec<(f64, u64)> = Vec.with_capacity< (f64, u64) >(er.len())
+    for i in 0..er.len() {
+        let dr = er[i].to_f64() - tr
+        let dc = ec[i].to_f64() - tc
+        dists.push((dr * dr + dc * dc, i))
+    }
+    dists.sort_by { a, b =>
+        if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal }
+    }
+    let limit = if k_keep < dists.len() { k_keep } else { dists.len() }
+    let best_i = dists[0].1
+    let best_z = low[er[best_i] * cols + ec[best_i]]
+    for k in 1..limit {
+        let idx = dists[k].1
+        let z = low[er[idx] * cols + ec[idx]]
+        if z < best_z {
+            best_z = z
+            best_i = idx
+        }
+    }
+    (er[best_i], ec[best_i])
+}
+
+pub fn find_river_hm(
+    height_m: [f32],
+    rows: u64,
+    cols: u64,
+    width_m: f64,
+    depth_m: f64,
+    inlet: Option<(f64, f64)>,
+    outlet: Option<(f64, f64)>,
+) -> RiverResult fails { RiverError } {
+    if rows < 16 || cols < 16 || height_m.len() != rows * cols {
+        fail RiverError { code: "bad_height", message: "River needs heightmap >= 16x16" }
+    }
+    if depth_m <= 0.0 || depth_m > 50.0 || width_m <= 0.0 {
+        fail RiverError { code: "bad_arguments", message: "Invalid depth_m or width_m" }
+    }
+
+    // 1. Reduce to <= 512x512 block minima
+    let max_side = if rows > cols { rows } else { cols }
+    let step: u64 = (max_side + 511) / 512
+    let cr = rows / step
+    let cc = cols / step
+    let low = Vec.filled<f32>(cr * cc, 0.0f32)
+    let min_idx = Vec.filled<u64>(cr * cc, 0)
+    for br in 0..cr {
+        for bc in 0..cc {
+            let best_z = 1e30f32
+            let best_flat: u64 = 0
+            for dr in 0..step {
+                let rr = br * step + dr
+                for dc in 0..step {
+                    let cc_i = bc * step + dc
+                    let fl = rr * cols + cc_i
+                    let z = height_m[fl]
+                    if z < best_z {
+                        best_z = z
+                        best_flat = fl
+                    }
+                }
+            }
+            low[br * cc + bc] = best_z
+            min_idx[br * cc + bc] = best_flat
+        }
+    }
+
+    let (er, ec) = build_edge_ring(cr, cc)
+    let (out_r, out_c) = match outlet {
+        .Some((ox, oy)) => near_edge_cell(ox, oy, cr, cc, low, er, ec)?,
+        .None => {
+            let bi: u64 = 0
+            let bz = low[er[0] * cc + ec[0]]
+            for i in 1..er.len() {
+                let z = low[er[i] * cc + ec[i]]
+                if z < bz { bz = z; bi = i }
+            }
+            (er[bi], ec[bi])
+        },
+    }
+
+    let far = 0.25 * (if cr > cc { cr } else { cc }).to_f64()
+    let (start_r, start_c) = match inlet {
+        .Some((ix, iy)) => near_edge_cell(ix, iy, cr, cc, low, er, ec)?,
+        .None => {
+            let n_edge = er.len()
+            let reach: u64 = if n_edge / 100 > 2 { n_edge / 100 } else { 2 }
+            let found_any = false
+            let best_r: u64 = 0
+            let best_c: u64 = 0
+            let best_z = 1e30f32
+            for k in 0..n_edge {
+                let r = er[k]
+                let c = ec[k]
+                let d = std.f64.hypot(r.to_f64() - out_r.to_f64(), c.to_f64() - out_c.to_f64())
+                if d < far { continue }
+                let z = low[r * cc + c]
+                let is_dip = for off in 0..(2 * reach + 1) {
+                    let idx = (k + n_edge + off - reach) % n_edge
+                    if low[er[idx] * cc + ec[idx]] < z { break false }
+                } else {
+                    true
+                }
+                if is_dip && z < best_z {
+                    best_z = z
+                    best_r = r
+                    best_c = c
+                    found_any = true
+                }
+            }
+            if !found_any {
+                fail RiverError { code: "no_river", message: "No second low point on the edge" }
+            }
+            (best_r, best_c)
+        },
+    }
+    if start_r == out_r && start_c == out_c {
+        fail RiverError { code: "no_river", message: "River inlet and outlet are identical" }
+    }
+
+    // 2. Coarse priority flood from outlet
+    let nbr_r: [i64; 8] = [-1, 1, 0, 0, -1, -1, 1, 1]
+    let nbr_c: [i64; 8] = [0, 0, -1, 1, -1, 1, -1, 1]
+    let parent = Vec.filled<i64>(cr * cc, -1)
+    let out_flat = out_r * cc + out_c
+    parent[out_flat] = out_flat.to_i64()
+    let heap: Vec<FloodEntry> = []
+    heap_push_flood(mut heap, FloodEntry { level: low[out_flat], band: 0, walked: 0.0f32, cell: out_flat })
+    while !heap.is_empty() {
+        let cur = heap_pop_flood(mut heap)
+        let r = (cur.cell / cc).to_i64()
+        let c = (cur.cell % cc).to_i64()
+        for d in 0..8 {
+            let nr = r + nbr_r[d]
+            let nc = c + nbr_c[d]
+            if nr >= 0 && nr < cr.to_i64() && nc >= 0 && nc < cc.to_i64() {
+                let nf = nr.to_u64() * cc + nc.to_u64()
+                if parent[nf] < 0 {
+                    parent[nf] = cur.cell.to_i64()
+                    let z = low[nf]
+                    let nl = if cur.level > z { cur.level } else { z }
+                    let stp: f32 = if d >= 4 { 1.4142f32 } else { 1.0f32 }
+                    heap_push_flood(mut heap, FloodEntry {
+                        level: nl,
+                        band: (z / 0.25f32).to_i32(),
+                        walked: cur.walked + stp,
+                        cell: nf,
+                    })
+                }
+            }
+        }
+    }
+
+    // Trace coarse cells inlet -> outlet
+    let coarse_cells: Vec<u64> = []
+    let cur_c = start_r * cc + start_c
+    while true {
+        coarse_cells.push(cur_c)
+        if cur_c == out_flat { break }
+        let p = parent[cur_c]
+        if p < 0 || p.to_u64() == cur_c { break }
+        cur_c = p.to_u64()
+    }
+
+    // 3. Full-res refinement inside 3-block corridor
+    let near = Vec.filled<bool>(cr * cc, false)
+    for k in 0..coarse_cells.len() {
+        let br = (coarse_cells[k] / cc).to_i64()
+        let bc = (coarse_cells[k] % cc).to_i64()
+        for dr in -1i64..=1i64 {
+            for dc in -1i64..=1i64 {
+                let rr = br + dr
+                let cc2 = bc + dc
+                if rr >= 0 && rr < cr.to_i64() && cc2 >= 0 && cc2 < cc.to_i64() {
+                    near[rr.to_u64() * cc + cc2.to_u64()] = true
+                }
+            }
+        }
+    }
+
+    let r_start = min_idx[coarse_cells[coarse_cells.len() - 1]]
+    let r_goal = min_idx[coarse_cells[0]]
+    let fparent: Map<u64, u64> = Map.new()
+    fparent.insert(r_start, r_start)
+    let fheap: Vec<FloodEntry> = []
+    heap_push_flood(mut fheap, FloodEntry { level: height_m[r_start], band: 0, walked: 0.0f32, cell: r_start })
+    while !fheap.is_empty() {
+        let cur = heap_pop_flood(mut fheap)
+        if cur.cell == r_goal { break }
+        let r0 = (cur.cell / cols).to_i64()
+        let c0 = (cur.cell % cols).to_i64()
+        for d in 0..8 {
+            let nr = r0 + nbr_r[d]
+            let nc = c0 + nbr_c[d]
+            if nr < 0 || nc < 0 || nr >= rows.to_i64() || nc >= cols.to_i64() { continue }
+            let bi = nr.to_u64() / step
+            let bj = nc.to_u64() / step
+            if bi >= cr || bj >= cc || !near[bi * cc + bj] { continue }
+            let nf = nr.to_u64() * cols + nc.to_u64()
+            if !fparent.contains(nf) {
+                fparent.insert(nf, cur.cell)
+                let z = height_m[nf]
+                let nl = if cur.level > z { cur.level } else { z }
+                let stp: f32 = if d >= 4 { 1.4142f32 } else { 1.0f32 }
+                heap_push_flood(mut fheap, FloodEntry {
+                    level: nl,
+                    band: (z / 0.25f32).to_i32(),
+                    walked: cur.walked + stp,
+                    cell: nf,
+                })
+            }
+        }
+    }
+
+    let course_r: Vec<u64> = []
+    let course_c: Vec<u64> = []
+    let wcur = r_goal
+    while true {
+        course_r.push(wcur / cols)
+        course_c.push(wcur % cols)
+        if wcur == r_start { break }
+        let .Some(nxt) = fparent.lookup(wcur) else { break }
+        if nxt == wcur { break }
+        wcur = nxt
+    }
+
+    // 4. Monotonic falling water level profile along course
+    let clen = course_r.len()
+    let raw_prof = Vec.with_capacity<f32>(clen)
+    let lowest = Vec.with_capacity<f32>(clen)
+    let rec_idx: Vec<u64> = []
+    for k in 0..clen {
+        let z = height_m[course_r[k] * cols + course_c[k]]
+        raw_prof.push(z)
+        let lo = if k == 0 || z < lowest[k - 1] { z } else { lowest[k - 1] }
+        lowest.push(lo)
+        if k == 0 || lo < lowest[k - 1] {
+            rec_idx.push(k)
+        }
+    }
+    let profile_m = Vec.filled<f32>(clen, 0.0f32)
+    let ri: u64 = 0
+    for k in 0..clen {
+        while ri + 1 < rec_idx.len() && rec_idx[ri + 1] <= k { ri += 1 }
+        if ri + 1 < rec_idx.len() {
+            let a = rec_idx[ri]
+            let b = rec_idx[ri + 1]
+            let t = (k - a).to_f64() / (b - a).to_f64()
+            profile_m[k] = (lowest[a].to_f64() + t * (lowest[b].to_f64() - lowest[a].to_f64())).to_f32()
+        } else {
+            profile_m[k] = lowest[rec_idx[ri]]
+        }
+    }
+
+    // 5. Sideways BFS bed growth at full resolution
+    let metre = width_m / cols.to_f64()
+    let reach_px = if 40.0 / metre > 1.0 { 40.0 / metre } else { 1.0 }
+    let reach_sq = reach_px * reach_px
+    let level_m = Vec.filled<f32>(rows * cols, 0.0f32)
+    let has_level = Vec.filled<bool>(rows * cols, false)
+    let q_r: Vec<u64> = []
+    let q_c: Vec<u64> = []
+    let q_r0: Vec<u64> = []
+    let q_c0: Vec<u64> = []
+
+    for k in 0..clen {
+        let fl = course_r[k] * cols + course_c[k]
+        if !has_level[fl] {
+            has_level[fl] = true
+            level_m[fl] = profile_m[k]
+            q_r.push(course_r[k]); q_c.push(course_c[k])
+            q_r0.push(course_r[k]); q_c0.push(course_c[k])
+        }
+    }
+
+    let qhead: u64 = 0
+    while qhead < q_r.len() {
+        let rr = q_r[qhead].to_i64()
+        let cc2 = q_c[qhead].to_i64()
+        let r0 = q_r0[qhead]
+        let c0 = q_c0[qhead]
+        let val = level_m[q_r[qhead] * cols + q_c[qhead]]
+        qhead += 1
+        for d in 0..4 {
+            let nr = rr + nbr_r[d]
+            let nc = cc2 + nbr_c[d]
+            if nr < 0 || nc < 0 || nr >= rows.to_i64() || nc >= cols.to_i64() { continue }
+            let fl = nr.to_u64() * cols + nc.to_u64()
+            if has_level[fl] { continue }
+            if height_m[fl].to_f64() <= val.to_f64() + depth_m {
+                let dr = nr.to_f64() - r0.to_f64()
+                let dc = nc.to_f64() - c0.to_f64()
+                if dr * dr + dc * dc <= reach_sq {
+                    has_level[fl] = true
+                    level_m[fl] = val
+                    q_r.push(nr.to_u64()); q_c.push(nc.to_u64())
+                    q_r0.push(r0); q_c0.push(c0)
+                }
+            }
+        }
+    }
+
+    // River length (sampled every 8th step to avoid staircase inflation)
+    let len_px: f64 = 0.0
+    let prev_k: u64 = 0
+    let k_step: u64 = 8
+    while k_step < clen {
+        len_px += std.f64.hypot(
+            course_r[k_step].to_f64() - course_r[prev_k].to_f64(),
+            course_c[k_step].to_f64() - course_c[prev_k].to_f64(),
+        )
+        prev_k = k_step
+        k_step += 8
+    }
+    if prev_k + 1 < clen {
+        len_px += std.f64.hypot(
+            course_r[clen - 1].to_f64() - course_r[prev_k].to_f64(),
+            course_c[clen - 1].to_f64() - course_c[prev_k].to_f64(),
+        )
+    }
+
+    let hidden_cnt: u64 = 0
+    let max_lift: f64 = 0.0
+    for k in 0..clen {
+        let lift = raw_prof[k].to_f64() - profile_m[k].to_f64()
+        if lift > depth_m { hidden_cnt += 1 }
+        if lift > max_lift { max_lift = lift }
+    }
+    let covered = hidden_cnt.to_f64() / clen.to_f64()
+    let notes: Vec<str> = []
+    if max_lift > 3.0 * depth_m {
+        notes.push("ground lies above water on part of the course: bed opened")
+    }
+
+    let mask_px: u64 = 0
+    for i in 0..has_level.len() { if has_level[i] { mask_px += 1 } }
+    let area_m2 = mask_px.to_f64() * metre * metre
+    let fall_m = profile_m[0].to_f64() - profile_m[clen - 1].to_f64()
+
+    RiverResult {
+        width: cols,
+        height: rows,
+        mask: has_level.clone(),
+        level_m: move level_m,
+        has_level: move has_level,
+        course_r: move course_r,
+        course_c: move course_c,
+        profile_m: move profile_m,
+        length_m: len_px * metre,
+        fall_m: fall_m,
+        covered: covered,
+        area_m2: area_m2,
+        notes: move notes,
+    }
+}
+
+pub fn carve_river_bed(
+    height_m: [f32],
+    riv: view RiverResult,
+    metre: f64,
+    bank_deg: f64,
+    top_m: f64,
+) -> Vec<f32> {
+    let rows = riv.height
+    let cols = riv.width
+    let out = Vec.with_capacity<f32>(height_m.len())
+    for i in 0..height_m.len() {
+        let z = height_m[i]
+        if riv.mask[i] && riv.level_m[i] < z {
+            out.push(riv.level_m[i])
+        } else {
+            out.push(z)
+        }
+    }
+
+    let rise = (std.f64.tan(bank_deg * std.f64.PI / 180.0) * metre).to_f32()
+    let seen = Vec.filled<bool>(rows * cols, false)
+    let heap: Vec<CarveEntry> = []
+    for r in 0..rows {
+        for c in 0..cols {
+            let fl = r * cols + c
+            if !riv.mask[fl] { continue }
+            let is_inner = r > 0 && r + 1 < rows && c > 0 && c + 1 < cols
+                && riv.mask[(r - 1) * cols + c]
+                && riv.mask[(r + 1) * cols + c]
+                && riv.mask[r * cols + c - 1]
+                && riv.mask[r * cols + c + 1]
+            if !is_inner {
+                heap_push_carve(mut heap, CarveEntry { climbed: 0.0f32, level: riv.level_m[fl], cell: fl })
+            }
+        }
+    }
+
+    let nbr_r: [i64; 8] = [-1, 1, 0, 0, -1, -1, 1, 1]
+    let nbr_c: [i64; 8] = [0, 0, -1, 1, -1, 1, -1, 1]
+    while !heap.is_empty() {
+        let cur = heap_pop_carve(mut heap)
+        let r = (cur.cell / cols).to_i64()
+        let c = (cur.cell % cols).to_i64()
+        for d in 0..8 {
+            let nr = r + nbr_r[d]
+            let nc = c + nbr_c[d]
+            if nr < 0 || nc < 0 || nr >= rows.to_i64() || nc >= cols.to_i64() { continue }
+            let nf = nr.to_u64() * cols + nc.to_u64()
+            if riv.mask[nf] || seen[nf] { continue }
+            let stp: f32 = if d >= 4 { 1.4142f32 } else { 1.0f32 }
+            let up = cur.climbed + rise * stp
+            let over = height_m[nf] - cur.level
+            if up >= over || over.to_f64() > top_m { continue }
+            seen[nf] = true
+            let raw_fade = (top_m - over.to_f64()) / (top_m / 3.0)
+            let fade = if raw_fade < 0.0 { 0.0 } else if raw_fade > 1.0 { 1.0 } else { raw_fade }
+            out[nf] = (height_m[nf].to_f64() - fade * (over - up).to_f64()).to_f32()
+            heap_push_carve(mut heap, CarveEntry { climbed: up, level: cur.level, cell: nf })
+        }
+    }
+    out
+}

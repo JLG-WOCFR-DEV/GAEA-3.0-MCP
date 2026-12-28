@@ -1,0 +1,713 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json)
+pub struct ImagesArgs {
+    pub action: str
+    pub image_path: Option<str> = .None
+    pub name: Option<str> = .None
+    pub kind: str = "heightmap"
+    pub size: Option<u64> = .None
+    pub invert: bool = false
+    pub fit: str = "pad"
+    pub normalise: bool = false
+    pub mode: str = "height"
+    pub low: Option<f64> = .None
+    pub high: Option<f64> = .None
+    pub feather: f64 = 0.0
+    pub depth_m: f64 = 0.6
+    pub river_from: Option<Vec<f64>> = .None
+    pub river_to: Option<Vec<f64>> = .None
+    pub box_rect: Option<Vec<f64>> = .None
+    pub format: str = "PNG16"
+    pub output_path: Option<str> = .None
+    pub file: Option<str> = .None
+    pub width_m: f64 = 5000.0
+    pub relief_m: f64 = 2500.0
+    pub detail: bool = false
+}
+
+@derive(std.Json)
+pub struct PreviewArgs {
+    pub action: str
+    pub image_path: Option<str> = .None
+    pub other_path: Option<str> = .None
+    pub size: u64 = 512
+    pub png: bool = false
+    pub mode: str = "auto"
+    pub width_m: f64 = 5000.0
+    pub relief_m: f64 = 2500.0
+    pub detail: bool = false
+}
+
+// CRC-32 (IEEE 802.3) for PNG16 encoder
+priv fn png_crc32(data: [u8]) -> u32 {
+    let crc: u32 = 0xFFFFFFFFu32
+    for i in 0..data.len() {
+        crc = crc ^ data[i].to_u32()
+        for _ in 0..8 {
+            if (crc & 1u32) != 0u32 {
+                crc = (crc >> 1) ^ 0xEDB88320u32
+            } else {
+                crc = crc >> 1
+            }
+        }
+    }
+    crc ^ 0xFFFFFFFFu32
+}
+
+priv fn push_png_chunk(mut out: std.bytes.Bytes, tag: [u8], payload: [u8]) {
+    out.push_u32_be(payload.len().to_u32())
+    let crc_buf = std.bytes.Bytes.with_capacity(4 + payload.len())
+    crc_buf.push_bytes(tag)
+    crc_buf.push_bytes(payload)
+    out.push_bytes(tag)
+    out.push_bytes(payload)
+    out.push_u32_be(png_crc32(crc_buf.view_of()))
+}
+
+// Pure-Blood 16-bit grayscale PNG encoder (Filter None + zlib level 1)
+pub fn encode_png16_gray(hm: view Heightmap16) -> Vec<u8> {
+    let w = hm.width
+    let h = hm.height
+    let raw = std.bytes.Bytes.with_capacity(h * (1 + w * 2))
+    for y in 0..h {
+        raw.push_byte(0) // filter type 0 (None)
+        let row = y * w
+        for x in 0..w {
+            let v = hm.pixels[row + x]
+            raw.push_byte((v >> 8).to_u8())
+            raw.push_byte((v & 255u16).to_u8())
+        }
+    }
+    let z = std.compress.deflate.deflate_zlib_level(raw.view_of(), 1u8)
+
+    let out = std.bytes.Bytes.with_capacity(64 + z.len())
+    // PNG signature
+    out.push_bytes([137u8, 80u8, 78u8, 71u8, 13u8, 10u8, 26u8, 10u8])
+    // IHDR
+    let ihdr = std.bytes.Bytes.with_capacity(13)
+    ihdr.push_u32_be(w.to_u32())
+    ihdr.push_u32_be(h.to_u32())
+    ihdr.push_byte(16) // 16-bit
+    ihdr.push_byte(0)  // grayscale
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    push_png_chunk(mut out, [73u8, 72u8, 68u8, 82u8], ihdr.view_of())
+    push_png_chunk(mut out, [73u8, 68u8, 65u8, 84u8], z)
+    push_png_chunk(mut out, [73u8, 69u8, 78u8, 68u8], [])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+// Unified heightmap loader: PNG (8/16/RGB via pkg/image fallback), TIFF/GeoTIFF (8/16/32), OpenEXR
+pub fn load_any_heightmap(path: str) -> Heightmap16 needs { std.sys.Fs } fails { HeightmapError } {
+    let raw = std.sys.Fs.read(path) catch {
+        e => fail HeightmapError { code: "read_failed", message: "Cannot read $path (${e.kind})" }
+    }
+    if path.ends_with(".tif") || path.ends_with(".tiff") {
+        let tif = decode_tiff(raw) catch {
+            e => fail HeightmapError { code: e.code, message: e.message }
+        }
+        let px = Vec.with_capacity<u16>(tif.pixels_f64.len())
+        let min_v: f64 = 1e30
+        let max_v: f64 = -1e30
+        let is_float = tif.dtype == "float32" || tif.dtype == "float64"
+        if is_float {
+            for i in 0..tif.pixels_f64.len() {
+                let v = tif.pixels_f64[i]
+                if std.f64.is_finite(v) {
+                    if v < min_v { min_v = v }
+                    if v > max_v { max_v = v }
+                }
+            }
+            let span = if max_v > min_v { max_v - min_v } else { 1.0 }
+            let auto_norm = max_v > 1.0 || min_v < 0.0
+            for i in 0..tif.pixels_f64.len() {
+                let v = tif.pixels_f64[i]
+                let n = if !std.f64.is_finite(v) {
+                    0.0
+                } else if auto_norm {
+                    (v - min_v) / span
+                } else {
+                    v
+                }
+                let c = if n < 0.0 { 0.0 } else if n > 1.0 { 1.0 } else { n }
+                px.push(std.f64.round_ties_even(c * 65535.0).to_u16())
+            }
+        } else {
+            let scale: f64 = if tif.dtype == "uint16" { 1.0 } else if tif.dtype == "uint8" { 257.0 } else { 1.0 }
+            for i in 0..tif.pixels_f64.len() {
+                let v = tif.pixels_f64[i] * scale
+                let c = if v < 0.0 { 0.0 } else if v > 65535.0 { 65535.0 } else { v }
+                px.push(std.f64.round_ties_even(c).to_u16())
+            }
+        }
+        return Heightmap16 { width: tif.width, height: tif.height, bit_depth: 16, pixels: move px }
+    }
+    if path.ends_with(".exr") {
+        let exr = decode_exr(raw) catch {
+            e => fail HeightmapError { code: e.code, message: e.message }
+        }
+        let n = exr.width * exr.height
+        let nch = exr.channels
+        let px = Vec.with_capacity<u16>(n)
+        for i in 0..n {
+            let v = exr.pixels[i * nch].to_f64() * 65535.0
+            let c = if v < 0.0 { 0.0 } else if v > 65535.0 { 65535.0 } else { v }
+            px.push(std.f64.round_ties_even(c).to_u16())
+        }
+        return Heightmap16 { width: exr.width, height: exr.height, bit_depth: 16, pixels: move px }
+    }
+    // Try exact 16-bit/8-bit grayscale PNG first, then fall back to pkg/image (RGB PNG/JPEG/BMP/WebP)
+    let fast_png = try decode_png_gray(raw)
+    if fast_png is .Ok(hm) {
+        return hm
+    }
+    let img = image.decode(raw, image.Caps {}) catch {
+        _ => fail HeightmapError { code: "bad_image", message: "Cannot decode image $path" }
+    }
+    let n = img.w.to_u64() * img.h.to_u64()
+    let px = Vec.with_capacity<u16>(n)
+    for i in 0..n {
+        let off = i * 4
+        let luma = 0.299 * img.pixels[off].to_f64()
+            + 0.587 * img.pixels[off + 1].to_f64()
+            + 0.114 * img.pixels[off + 2].to_f64()
+        px.push(std.f64.round_ties_even((luma / 255.0) * 65535.0).to_u16())
+    }
+    Heightmap16 { width: img.w.to_u64(), height: img.h.to_u64(), bit_depth: 8, pixels: move px }
+}
+
+// Bilinear resize of Heightmap16
+priv fn resize_hm16(hm: view Heightmap16, out_w: u64, out_h: u64) -> Heightmap16 {
+    if hm.width == out_w && hm.height == out_h {
+        return Heightmap16 { width: hm.width, height: hm.height, bit_depth: hm.bit_depth, pixels: hm.pixels.clone() }
+    }
+    let dst = Vec.with_capacity<u16>(out_w * out_h)
+    let sw = hm.width
+    let sh = hm.height
+    for y in 0..out_h {
+        let fy = if out_h > 1 { (y.to_f64() * (sh - 1).to_f64()) / (out_h - 1).to_f64() } else { 0.0 }
+        let y0 = std.f64.floor(fy).to_u64()
+        let y1 = if y0 + 1 < sh { y0 + 1 } else { y0 }
+        let wy = fy - y0.to_f64()
+        for x in 0..out_w {
+            let fx = if out_w > 1 { (x.to_f64() * (sw - 1).to_f64()) / (out_w - 1).to_f64() } else { 0.0 }
+            let x0 = std.f64.floor(fx).to_u64()
+            let x1 = if x0 + 1 < sw { x0 + 1 } else { x0 }
+            let wx = fx - x0.to_f64()
+            let v00 = hm.pixels[y0 * sw + x0].to_f64()
+            let v10 = hm.pixels[y0 * sw + x1].to_f64()
+            let v01 = hm.pixels[y1 * sw + x0].to_f64()
+            let v11 = hm.pixels[y1 * sw + x1].to_f64()
+            let top = v00 + wx * (v10 - v00)
+            let bot = v01 + wx * (v11 - v01)
+            let val = top + wy * (bot - top)
+            dst.push(std.f64.round_ties_even(val).to_u16())
+        }
+    }
+    Heightmap16 { width: out_w, height: out_h, bit_depth: 16, pixels: move dst }
+}
+
+// Render shaded relief RGBA8 image (75% hillshade + 25% elevation) matching imaging.py
+pub fn render_hillshade_rgba(hm: view Heightmap16, width_m: f64, relief_m: f64) -> image.Image {
+    let w = hm.width
+    let h = hm.height
+    let min_u: u16 = 65535
+    let max_u: u16 = 0
+    for i in 0..hm.pixels.len() {
+        let p = hm.pixels[i]
+        if p < min_u { min_u = p }
+        if p > max_u { max_u = p }
+    }
+    let span = if max_u > min_u { (max_u - min_u).to_f64() } else { 1.0 }
+    let cell = width_m / w.to_f64()
+    let z_scale = relief_m / 65535.0
+    let inv_2cell = 0.5 * z_scale / cell
+    // Sun: azimuth 315 deg, altitude 45 deg
+    let sun_az = (360.0 - 315.0 + 90.0) * std.f64.PI / 180.0
+    let zenith = (90.0 - 45.0) * std.f64.PI / 180.0
+    let cos_z = std.f64.cos(zenith)
+    let sin_z = std.f64.sin(zenith)
+
+    let rgba = Vec.filled<u8>(w * h * 4, 255)
+    for y in 0..h {
+        let yp = if y > 0 { y - 1 } else { 0 }
+        let yn = if y + 1 < h { y + 1 } else { h - 1 }
+        for x in 0..w {
+            let xp = if x > 0 { x - 1 } else { 0 }
+            let xn = if x + 1 < w { x + 1 } else { w - 1 }
+            let dx = (hm.pixels[y * w + xn].to_i32() - hm.pixels[y * w + xp].to_i32()).to_f64() * inv_2cell
+            let dy = (hm.pixels[yn * w + x].to_i32() - hm.pixels[yp * w + x].to_i32()).to_f64() * inv_2cell
+            let slope = std.f64.atan(std.f64.hypot(dx, dy))
+            let aspect = std.f64.atan2(dy, -dx)
+            let sh = cos_z * std.f64.cos(slope) + sin_z * std.f64.sin(slope) * std.f64.cos(sun_az - aspect)
+            let sh_c = if sh < 0.0 { 0.0 } else if sh > 1.0 { 1.0 } else { sh }
+            let norm_h = (hm.pixels[y * w + x] - min_u).to_f64() / span
+            let v = 0.75 * sh_c + 0.25 * norm_h
+            let byte = std.f64.round_ties_even(v * 255.0).to_u8()
+            let off = (y * w + x) * 4
+            rgba[off] = byte
+            rgba[off + 1] = byte
+            rgba[off + 2] = byte
+            rgba[off + 3] = 255
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move rgba }
+}
+
+// Fast CPU isometric 3D terrain render (column painter's algorithm + hillshade + sky gradient)
+pub fn render_3d_rgba(hm: view Heightmap16, out_size: u64, width_m: f64, relief_m: f64) -> image.Image {
+    let small = resize_hm16(hm, 256, 256)
+    let shade = render_hillshade_rgba(small, width_m, relief_m)
+    let w = out_size
+    let h = out_size
+    let buf = Vec.filled<u8>(w * h * 4, 255)
+    // Sky gradient background
+    for y in 0..h {
+        let t = y.to_f64() / h.to_f64()
+        let sr = (28.0 + 30.0 * t).to_u8()
+        let sg = (34.0 + 36.0 * t).to_u8()
+        let sb = (44.0 + 42.0 * t).to_u8()
+        for x in 0..w {
+            let off = (y * w + x) * 4
+            buf[off] = sr; buf[off + 1] = sg; buf[off + 2] = sb; buf[off + 3] = 255
+        }
+    }
+    let scale_xy = w.to_f64() * 0.44
+    let elev_scale = h.to_f64() * 0.30 * (relief_m / width_m) * 2.0
+    let cx = w.to_f64() * 0.5
+    let cy = h.to_f64() * 0.62
+    for gy in 0..256 {
+        let ny = (gy.to_f64() / 255.0) - 0.5
+        for gx in 0..256 {
+            let nx = (gx.to_f64() / 255.0) - 0.5
+            let hz = small.pixels[gy * 256 + gx].to_f64() / 65535.0
+            let sx = cx + (nx - ny) * scale_xy
+            let sy = cy + (nx + ny) * scale_xy * 0.48 - hz * elev_scale
+            let ix = std.f64.round_ties_even(sx).to_i64()
+            let iy = std.f64.round_ties_even(sy).to_i64()
+            if ix >= 1 && ix + 1 < w.to_i64() && iy >= 1 && iy + 1 < h.to_i64() {
+                let soff = (gy * 256 + gx) * 4
+                let col = shade.pixels[soff]
+                // 2x2 splat for solid surface
+                for dy in 0..2 {
+                    for dx in 0..2 {
+                        let off = ((iy.to_u64() + dy) * w + (ix.to_u64() + dx)) * 4
+                        buf[off] = col
+                        buf[off + 1] = col
+                        buf[off + 2] = col
+                        buf[off + 3] = 255
+                    }
+                }
+            }
+        }
+    }
+    draw_text_rgba(mut buf, w, h, 8, 8, 2, "3D PREVIEW", 230, 235, 245)
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move buf }
+}
+
+pub fn handle_images_tool(args: ImagesArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    ensure_app_dirs(cfg)
+    let inputs_dir = join_win(today_sandbox_dir(cfg), "inputs")
+    let _ = try_make_dir_all(inputs_dir)
+
+    if args.action == "inspect_dem" {
+        let .Some(ip) = args.image_path else { return mcp.Tool.Result.error("missing_argument: image_path") }
+        let raw = std.sys.Fs.read(ip) catch {
+            e => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})")
+        }
+        return match try inspect_dem_bytes(ip, raw, if args.fit == "pad" { "crop" } else { args.fit }) {
+            .Ok(res) => mcp.Tool.Result.text(std.json.encode(res)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    }
+
+    if args.action == "package" {
+        let pkg_dir = join_win(today_sandbox_dir(cfg), "packages")
+        let _ = try_make_dir_all(pkg_dir)
+        let archive = zip.Archive.new()
+        let count: u64 = 0
+        if args.file is .Some(fref) {
+            let tpath = resolve_terrain_path(cfg, fref) catch {
+                e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+            }
+            let bytes = std.sys.Fs.read(tpath) catch {
+                e => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})")
+            }
+            let leaf = "${path_stem(tpath)}.terrain"
+            let put_res = try archive.put(leaf, bytes, .Stored)
+            if put_res is .Err(_) {
+                return mcp.Tool.Result.error("zip_failed: could not add terrain")
+            }
+            count += 1
+        }
+        let manifest_txt = "{\"made_by\":\"gaea-mcp-blood\",\"files\":$count}"
+        let manifest_res = try archive.put("manifest.json", std.bytes.of_str(manifest_txt), .Stored)
+        if manifest_res is .Err(_) {
+            return mcp.Tool.Result.error("zip_failed: could not add manifest.json")
+        }
+        let zip_bytes = archive.to_bytes()
+        let target = next_version_path(pkg_dir, args.name ?? "package", ".zip")
+        let _ = std.sys.Fs.write(target, zip_bytes) catch {
+            e => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("package: $target ($count files, ${zip_bytes.len()} bytes)")
+    }
+
+    let .Some(ip) = args.image_path else { return mcp.Tool.Result.error("missing_argument: image_path") }
+    let hm = load_any_heightmap(ip) catch {
+        e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+    }
+
+    if args.action == "prepare" {
+        let target_side = args.size ?? 1024
+        let resized = resize_hm16(hm, target_side, target_side)
+        if args.invert {
+            for i in 0..resized.pixels.len() {
+                resized.pixels[i] = 65535u16 - resized.pixels[i]
+            }
+        }
+        if args.normalise {
+            let lo: u16 = 65535
+            let hi: u16 = 0
+            for i in 0..resized.pixels.len() {
+                let p = resized.pixels[i]
+                if p < lo { lo = p }
+                if p > hi { hi = p }
+            }
+            if hi > lo {
+                let span = (hi - lo).to_f64()
+                for i in 0..resized.pixels.len() {
+                    let v = ((resized.pixels[i] - lo).to_f64() / span) * 65535.0
+                    resized.pixels[i] = std.f64.round_ties_even(v).to_u16()
+                }
+            }
+        }
+        let out_png = encode_png16_gray(resized)
+        let target = next_version_path(inputs_dir, args.name ?? path_stem(ip), ".png")
+        let _ = std.sys.Fs.write(target, out_png) catch {
+            e => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("prepared: $target (${target_side}x${target_side} 16-bit PNG, ${out_png.len()} bytes)")
+    }
+
+    if args.action == "make_mask" {
+        if args.mode == "river" {
+            let w = hm.width
+            let h = hm.height
+            let h_m = Vec.with_capacity<f32>(w * h)
+            let scale_m = args.relief_m / 65535.0
+            for i in 0..(w * h) {
+                h_m.push((hm.pixels[i].to_f64() * scale_m).to_f32())
+            }
+            let inlet: Option<(f64, f64)> = match args.river_from {
+                .Some(pt) => if pt.len() == 2 { .Some((pt[0], pt[1])) } else { .None },
+                .None => .None,
+            }
+            let outlet: Option<(f64, f64)> = match args.river_to {
+                .Some(pt) => if pt.len() == 2 { .Some((pt[0], pt[1])) } else { .None },
+                .None => .None,
+            }
+            let riv = match try find_river_hm(h_m, h, w, args.width_m, args.depth_m, inlet, outlet) {
+                .Ok(r) => r,
+                .Err(e) => return mcp.Tool.Result.error("${e.code}: ${e.message}"),
+            }
+            let carved_m = carve_river_bed(h_m, riv, args.width_m / w.to_f64(), 38.0, 45.0)
+            let mask_px = Vec.with_capacity<u16>(w * h)
+            let carved_px = Vec.with_capacity<u16>(w * h)
+            for i in 0..(w * h) {
+                mask_px.push(if riv.mask[i] { 65535u16 } else { 0u16 })
+                let norm = carved_m[i].to_f64() / args.relief_m
+                let cl = if norm < 0.0 { 0.0 } else if norm > 1.0 { 1.0 } else { norm }
+                carved_px.push(std.f64.round_ties_even(cl * 65535.0).to_u16())
+            }
+            let mask_hm = Heightmap16 { width: w, height: h, bit_depth: 16, pixels: move mask_px }
+            let carved_hm = Heightmap16 { width: w, height: h, bit_depth: 16, pixels: move carved_px }
+            let base = args.name ?? "${path_stem(ip)}_river"
+            let mask_path = next_version_path(inputs_dir, "${base}_mask", ".png")
+            let carved_path = next_version_path(inputs_dir, "${base}_height", ".png")
+            let _ = match try std.sys.Fs.write(mask_path, encode_png16_gray(mask_hm)) {
+                .Ok(_) => (),
+                .Err(e) => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})"),
+            }
+            let _ = match try std.sys.Fs.write(carved_path, encode_png16_gray(carved_hm)) {
+                .Ok(_) => (),
+                .Err(e) => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})"),
+            }
+            let len_r = std.f64.round_ties_even(riv.length_m * 10.0) / 10.0
+            let fall_r = std.f64.round_ties_even(riv.fall_m * 100.0) / 100.0
+            let area_r = std.f64.round_ties_even(riv.area_m2)
+            return mcp.Tool.Result.text(
+                "mask: $mask_path\nheight: $carved_path\nriver: ${len_r}m long, falls ${fall_r}m, area ${area_r}m2",
+            )
+        }
+        let lo = args.low ?? 0.0
+        let hi = args.high ?? (if args.mode == "slope" { 90.0 } else { 1.0 })
+        let w = hm.width
+        let h = hm.height
+        let out_px = Vec.with_capacity<u16>(w * h)
+        let cov_sum: f64 = 0.0
+        let cell = args.width_m / w.to_f64()
+        let inv_2cell = 0.5 * (args.relief_m / 65535.0) / cell
+        let rad2deg = 180.0 / std.f64.PI
+
+        for y in 0..h {
+            let yp = if y > 0 { y - 1 } else { 0 }
+            let yn = if y + 1 < h { y + 1 } else { h - 1 }
+            for x in 0..w {
+                let val = if args.mode == "slope" {
+                    let xp = if x > 0 { x - 1 } else { 0 }
+                    let xn = if x + 1 < w { x + 1 } else { w - 1 }
+                    let dx = (hm.pixels[y * w + xn].to_i32() - hm.pixels[y * w + xp].to_i32()).to_f64() * inv_2cell
+                    let dy = (hm.pixels[yn * w + x].to_i32() - hm.pixels[yp * w + x].to_i32()).to_f64() * inv_2cell
+                    std.f64.atan(std.f64.hypot(dx, dy)) * rad2deg
+                } else {
+                    hm.pixels[y * w + x].to_f64() / 65535.0
+                }
+                let m = if val >= lo && val <= hi { 1.0 } else { 0.0 }
+                let mf = if args.invert { 1.0 - m } else { m }
+                cov_sum += mf
+                out_px.push(std.f64.round_ties_even(mf * 65535.0).to_u16())
+            }
+        }
+        let mask_hm = Heightmap16 { width: w, height: h, bit_depth: 16, pixels: move out_px }
+        let out_png = encode_png16_gray(mask_hm)
+        let target = next_version_path(inputs_dir, args.name ?? "${path_stem(ip)}_${args.mode}_mask", ".png")
+        let _ = std.sys.Fs.write(target, out_png) catch {
+            e => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})")
+        }
+        let cov_pct = std.f64.round_ties_even((100.0 * cov_sum / (w * h).to_f64()) * 10.0) / 10.0
+        return mcp.Tool.Result.text("mask: $target (${w}x${h} ${args.mode}, covers ${cov_pct}%)")
+    }
+
+    if args.action == "crop" {
+        let .Some(b) = args.box_rect else { return mcp.Tool.Result.error("missing_argument: box_rect [left,top,w,h]") }
+        if b.len() != 4 { return mcp.Tool.Result.error("bad_box: need 4 numbers") }
+        let x0 = std.f64.round_ties_even(b[0] * hm.width.to_f64()).to_u64()
+        let y0 = std.f64.round_ties_even(b[1] * hm.height.to_f64()).to_u64()
+        let cw = std.f64.round_ties_even(b[2] * hm.width.to_f64()).to_u64()
+        let ch = std.f64.round_ties_even(b[3] * hm.height.to_f64()).to_u64()
+        let x1 = if x0 + cw > hm.width { hm.width } else { x0 + cw }
+        let y1 = if y0 + ch > hm.height { hm.height } else { y0 + ch }
+        let rw = x1 - x0
+        let rh = y1 - y0
+        let cut = Vec.with_capacity<u16>(rw * rh)
+        for y in y0..y1 {
+            for x in x0..x1 {
+                cut.push(hm.pixels[y * hm.width + x])
+            }
+        }
+        let cut_hm = Heightmap16 { width: rw, height: rh, bit_depth: 16, pixels: move cut }
+        let out_png = encode_png16_gray(cut_hm)
+        let target = next_version_path(inputs_dir, args.name ?? "${path_stem(ip)}_crop", ".png")
+        let _ = std.sys.Fs.write(target, out_png) catch {
+            e => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("cropped: $target (${rw}x${rh})")
+    }
+
+    if args.action == "convert_output" {
+        let work_hm = match args.size {
+            .Some(s) => resize_hm16(hm, s, s),
+            .None => hm,
+        }
+        let fmt = args.format
+        let (out_bytes, ext) = if fmt == "RAW16" {
+            (encode_raw16(work_hm), ".r16")
+        } else if fmt == "TIFF16" {
+            (encode_tiff16(work_hm), ".tif")
+        } else if fmt == "TIFF32" {
+            let fpx = Vec.with_capacity<f32>(work_hm.pixels.len())
+            for i in 0..work_hm.pixels.len() {
+                fpx.push((work_hm.pixels[i].to_f64() / 65535.0).to_f32())
+            }
+            (encode_tiff32(work_hm.width, work_hm.height, fpx), ".tif")
+        } else if fmt == "PNG16" {
+            (encode_png16_gray(work_hm), ".png")
+        } else if fmt == "JPEG" || fmt == "PNG8" {
+            let rgba = Vec.filled<u8>(work_hm.width * work_hm.height * 4, 255)
+            for i in 0..work_hm.pixels.len() {
+                let b = (work_hm.pixels[i] >> 8).to_u8()
+                rgba[i * 4] = b; rgba[i * 4 + 1] = b; rgba[i * 4 + 2] = b; rgba[i * 4 + 3] = 255
+            }
+            let img = image.Image { w: work_hm.width.to_u32(), h: work_hm.height.to_u32(), pixels: move rgba }
+            if fmt == "JPEG" {
+                let enc = match try image.jpeg_encode(img, 92u32) {
+                    .Ok(b) => b,
+                    .Err(_) => return mcp.Tool.Result.error("jpeg_encode failed"),
+                }
+                (move enc, ".jpg")
+            } else {
+                let enc = match try image.png_encode(img) {
+                    .Ok(b) => b,
+                    .Err(_) => return mcp.Tool.Result.error("png_encode failed"),
+                }
+                (move enc, ".png")
+            }
+        } else {
+            return mcp.Tool.Result.error("bad_format: $fmt")
+        }
+        let target = args.output_path ?? next_version_path(inputs_dir, path_stem(ip), ext)
+        let blen = out_bytes.len()
+        let _ = std.sys.Fs.write(target, out_bytes) catch {
+            e => return mcp.Tool.Result.error("write_failed: ${e.kind} (${e.path})")
+        }
+        return mcp.Tool.Result.text("converted: $target ($fmt, ${work_hm.width}x${work_hm.height}, $blen bytes)")
+    }
+
+    mcp.Tool.Result.error("unknown images action: ${args.action}")
+}
+
+priv fn encode_preview_image(img: image.Image, max_size: u64, as_png: bool) -> (str, str) fails { HeightmapError } {
+    let scaled = if img.w.to_u64() > max_size || img.h.to_u64() > max_size {
+        let side = max_size.to_u32()
+        image.resample(img, side, side, .Lanczos) catch {
+            _ => fail HeightmapError { code: "resize_failed", message: "resample failed" }
+        }
+    } else {
+        img
+    }
+    let bytes = if as_png {
+        image.png_encode(scaled) catch {
+            _ => fail HeightmapError { code: "encode_failed", message: "png_encode failed" }
+        }
+    } else {
+        image.jpeg_encode(scaled, 80u32) catch {
+            _ => fail HeightmapError { code: "encode_failed", message: "jpeg_encode failed" }
+        }
+    }
+    let mime = if as_png { "image/png" } else { "image/jpeg" }
+    (std.enc.base64_str(bytes, .Standard), mime)
+}
+
+pub fn handle_preview_tool(args: PreviewArgs) -> mcp.Tool.Result needs { std.sys.Fs } {
+    let .Some(ip) = args.image_path else { return mcp.Tool.Result.error("missing_argument: image_path") }
+    let hm = load_any_heightmap(ip) catch {
+        e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+    }
+    let st = compute_stats(hm, args.width_m, args.relief_m)
+    if args.action == "stats" {
+        return mcp.Tool.Result.text(std.json.encode(st))
+    }
+
+    let rendered = if args.action == "render3d" {
+        render_3d_rgba(hm, args.size, args.width_m, args.relief_m)
+    } else if args.action == "sheet" {
+        // 2-panel side-by-side contact sheet: 3D view + hillshade with labels via font8x8
+        let panel = args.size / 2
+        let p3d = render_3d_rgba(hm, panel, args.width_m, args.relief_m)
+        let phs_full = render_hillshade_rgba(hm, args.width_m, args.relief_m)
+        let phs = match try image.resample(phs_full, panel.to_u32(), panel.to_u32(), .Lanczos) {
+            .Ok(im) => im,
+            .Err(_) => phs_full,
+        }
+        let sw = panel * 2
+        let sh = panel + 24
+        let canvas = Vec.filled<u8>(sw * sh * 4, 255)
+        fill_rect_rgba(mut canvas, sw, sh, 0, 0, sw, 24, 20, 24, 30, 255)
+        draw_text_rgba(mut canvas, sw, sh, 8, 6, 1, "GAEA SHEET | ${hm.width}x${hm.height} | SLOPE ${st.mean_slope_deg} DEG", 230, 235, 245)
+        for y in 0..panel {
+            for x in 0..panel {
+                let src = (y * panel + x) * 4
+                let d1 = ((y + 24) * sw + x) * 4
+                let d2 = ((y + 24) * sw + (panel + x)) * 4
+                for c in 0..4 {
+                    canvas[d1 + c] = p3d.pixels[src + c]
+                    canvas[d2 + c] = phs.pixels[src + c]
+                }
+            }
+        }
+        image.Image { w: sw.to_u32(), h: sh.to_u32(), pixels: move canvas }
+    } else if args.action == "compare" {
+        let base_img = render_hillshade_rgba(hm, args.width_m, args.relief_m)
+        let panel = args.size / 2
+        let p1 = match try image.resample(base_img, panel.to_u32(), panel.to_u32(), .Lanczos) {
+            .Ok(im) => im,
+            .Err(_) => base_img,
+        }
+        let p2 = match args.other_path {
+            .Some(op) => {
+                let hm2 = match try load_any_heightmap(op) { .Ok(h2) => h2, .Err(_) => hm }
+                let img2 = render_hillshade_rgba(hm2, args.width_m, args.relief_m)
+                match try image.resample(img2, panel.to_u32(), panel.to_u32(), .Lanczos) {
+                    .Ok(im) => im,
+                    .Err(_) => img2,
+                }
+            },
+            .None => p1.clone(),
+        }
+        let sw = panel * 2
+        let sh = panel + 24
+        let canvas = Vec.filled<u8>(sw * sh * 4, 255)
+        fill_rect_rgba(mut canvas, sw, sh, 0, 0, sw, 24, 20, 24, 30, 255)
+        draw_text_rgba(mut canvas, sw, sh, 8, 6, 1, "BEFORE / AFTER COMPARE", 230, 235, 245)
+        for y in 0..panel {
+            for x in 0..panel {
+                let src = (y * panel + x) * 4
+                let d1 = ((y + 24) * sw + x) * 4
+                let d2 = ((y + 24) * sw + (panel + x)) * 4
+                for c in 0..4 {
+                    canvas[d1 + c] = p1.pixels[src + c]
+                    canvas[d2 + c] = p2.pixels[src + c]
+                }
+            }
+        }
+        image.Image { w: sw.to_u32(), h: sh.to_u32(), pixels: move canvas }
+    } else {
+        render_hillshade_rgba(hm, args.width_m, args.relief_m)
+    }
+
+    let (b64, mime) = encode_preview_image(rendered, args.size, args.png) catch {
+        e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+    }
+    mcp.Tool.Result {
+        content: [
+            .Text { text: std.json.encode(st) },
+            .Image { data_base64: move b64, mime_type: move mime },
+        ],
+    }
+}
+
+pub fn builtin_prompts() -> Vec<mcp.Prompt> {
+    [
+        mcp.Prompt {
+            name: "terrain-from-text",
+            description: .Some("Text description -> preset -> build -> preview."),
+            arguments: [
+                mcp.Prompt.Argument { name: "description", description: .Some("Terrain description"), required: .Some(true) },
+            ],
+        },
+        mcp.Prompt {
+            name: "terrain-from-image",
+            description: .Some("Reference picture -> terrain -> build -> preview."),
+            arguments: [
+                mcp.Prompt.Argument { name: "image_path", description: .Some("Path to picture"), required: .Some(true) },
+                mcp.Prompt.Argument { name: "kind", description: .Some("heightmap | sketch | aerial | photo"), required: .Some(false) },
+            ],
+        },
+    ]
+}
+
+pub fn handle_prompt_get(req: mcp.Prompt.Get) -> mcp.Prompt.Result {
+    let text = if req.name == "terrain-from-text" {
+        let desc = for i in 0..req.arguments.len() {
+            if req.arguments[i].0 == "description" { break req.arguments[i].1.clone() }
+        } else {
+            "mountain terrain"
+        }
+        "Make a Gaea terrain for: $desc\n1. Run catalog list_presets.\n2. Run create from_preset.\n3. Run build start resolution=512.\n4. Run preview sheet to verify relief and slopes."
+    } else {
+        let img = for i in 0..req.arguments.len() {
+            if req.arguments[i].0 == "image_path" { break req.arguments[i].1.clone() }
+        } else {
+            ""
+        }
+        "Make a Gaea terrain from picture: $img\n1. Run images prepare or create from_reference.\n2. Run build start resolution=512.\n3. Run preview sheet and preview compare."
+    }
+    mcp.Prompt.Result {
+        description: .Some("Workflow for ${req.name}"),
+        messages: [mcp.Prompt.Message { role: .User, content: .Text { text: move text } }],
+    }
+}

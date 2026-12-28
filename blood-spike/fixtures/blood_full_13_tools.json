@@ -1,0 +1,43 @@
+{
+  "binary_bytes": 3542016,
+  "binary_mb": 3.378,
+  "cold_start": {
+    "tools_count": 13,
+    "tools": [
+      "gaea",
+      "catalog",
+      "create",
+      "inspect",
+      "graph",
+      "build",
+      "jobs",
+      "preview",
+      "files",
+      "images",
+      "vars",
+      "exports",
+      "settings"
+    ],
+    "prompts_count": 2,
+    "prompts": [
+      "terrain-from-text",
+      "terrain-from-image"
+    ],
+    "init_ms_median": 15.26,
+    "init_plus_list_ms_median": 15.4,
+    "rss_mb_median": 7.51,
+    "private_mb_median": 2.86
+  },
+  "all_13_tools_verified": true,
+  "prompts_verified": true,
+  "python_cross_compat_verified": true,
+  "preview_sheet_jpeg_bytes": 19575,
+  "swarm_512_build": {
+    "state": "succeeded",
+    "exit_code": 0,
+    "elapsed_s": 20.61,
+    "outputs_count": 10
+  },
+  "rss_after_all_13_tools_mb": 9.95,
+  "private_after_all_13_tools_mb": 4.24
+}

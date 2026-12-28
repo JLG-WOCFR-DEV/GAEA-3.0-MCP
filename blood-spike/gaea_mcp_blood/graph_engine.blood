@@ -1,0 +1,468 @@
+namespace gaea_mcp_blood
+
+// Full mutable graph engine operating directly on JsonArena (Gaea 3 & Gaea 2 compatible).
+
+pub fn arena_asset_id(a: view JsonArena) -> u64 fails { TerrainError } {
+    let .Some(assets) = a.obj_get(a.root, "Assets") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets" }
+    }
+    let .Some(vals) = a.obj_get(assets, "$$values") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets.$$values" }
+    }
+    let items = a.arr_items(vals)
+    if items.is_empty() {
+        fail TerrainError { code: "bad_terrain", message: "Empty Assets.$$values" }
+    }
+    items[0]
+}
+
+pub fn arena_terrain_id(a: view JsonArena) -> u64 fails { TerrainError } {
+    let part = arena_asset_id(a)?
+    let .Some(terr) = a.obj_get(part, "Terrain") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Terrain" }
+    }
+    terr
+}
+
+pub fn arena_nodes_id(a: view JsonArena) -> u64 fails { TerrainError } {
+    let terr = arena_terrain_id(a)?
+    let .Some(nodes) = a.obj_get(terr, "Nodes") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Terrain.Nodes" }
+    }
+    nodes
+}
+
+pub fn arena_is_g3(a: view JsonArena) -> bool {
+    let part = match try arena_asset_id(a) {
+        .Ok(p) => p,
+        .Err(_) => return true,
+    }
+    if a.obj_get(part, "BuildDefinition") is .Some(bd) {
+        if a.obj_get(bd, "Sizing").is_some() {
+            return true
+        }
+    }
+    false
+}
+
+pub fn arena_next_node_id(a: view JsonArena) -> i64 fails { TerrainError } {
+    let nodes = arena_nodes_id(a)?
+    let keys = a.obj_keys(nodes)
+    let max_id: i64 = 100
+    for i in 0..keys.len() {
+        let p: Option<i64> = try std.num.parse_i64(keys[i])
+        if p is .Some(v) {
+            if v > max_id { max_id = v }
+        }
+    }
+    max_id + 1
+}
+
+pub fn arena_find_node(a: view JsonArena, node_ref: str) -> (i64, u64) fails { TerrainError } {
+    let nodes = arena_nodes_id(a)?
+    let trimmed = node_ref.trim()
+    let parsed: Option<i64> = try std.num.parse_i64(trimmed)
+    if parsed is .Some(nid) {
+        if a.obj_get(nodes, "$nid") is .Some(obj) {
+            return (nid, obj)
+        }
+        fail TerrainError { code: "unknown_node_id", message: "No node with id $nid" }
+    }
+    let key = norm_key(trimmed)
+    let keys = a.obj_keys(nodes)
+    for i in 0..keys.len() {
+        let .Some(obj) = a.obj_get(nodes, keys[i]) else { continue }
+        let name = match a.obj_get(obj, "Name") { .Some(v) => a.as_str(v) ?? "", .None => "" }
+        let raw_t = match a.obj_get(obj, "$$type") { .Some(v) => a.as_str(v) ?? "", .None => "" }
+        let head = match try raw_t.find(",") { .Ok(ix) => raw_t[0..ix].clone(), .Err(_) => raw_t.clone() }
+        let parts = head.split(".")
+        let kind = if parts.is_empty() { head } else { parts[parts.len() - 1].clone() }
+        if norm_key(name) == key || norm_key(kind) == key {
+            let nid = match a.obj_get(obj, "Id") { .Some(v) => a.as_i64(v) ?? 0, .None => 0 }
+            return (nid, obj)
+        }
+    }
+    fail TerrainError { code: "unknown_node", message: "No node matching '$node_ref'" }
+}
+
+priv fn make_port_obj(mut a: JsonArena, name: str, ptype: str, parent_node: u64) -> u64 {
+    let fields: Vec<JField> = [
+        JField { key: "$$type", val: a.alloc_str("QuadSpinner.Gaea.Engine.Port, Gaea.Engine") },
+        JField { key: "Name", val: a.alloc_str(name.clone()) },
+        JField { key: "Type", val: a.alloc_str(ptype.clone()) },
+        JField { key: "Parent", val: parent_node },
+    ]
+    a.alloc_obj(move fields)
+}
+
+priv fn default_ports_for_kind(kind: str) -> Vec<(str, str)> {
+    let k = norm_key(kind)
+    if k == "mountain" || k == "perlin" || k == "ridge" || k == "noise" || k == "multifractal"
+        || k == "voronoi" || k == "craggy" || k == "volcano" || k == "canyon" || k == "island"
+        || k == "file" || k == "constant" || k == "gradient" || k == "radial" || k == "slump"
+        || k == "dunes" || k == "plates" || k == "sandstone" || k == "gabor" || k == "driftnoise"
+    {
+        [("Out", "PrimaryOut"), ("Mask", "In")]
+    } else if k == "combine" || k == "blend" {
+        [("In", "PrimaryIn, Required"), ("Input2", "In"), ("Mask", "In"), ("Out", "PrimaryOut")]
+    } else if k == "erosion2" || k == "erosion" {
+        [("In", "PrimaryIn, Required"), ("Mask", "In"), ("Out", "PrimaryOut"), ("Flow", "Out"), ("Wear", "Out"), ("Deposits", "Out")]
+    } else if k == "snow" {
+        [("In", "PrimaryIn, Required"), ("Mask", "In"), ("Out", "PrimaryOut"), ("Snow", "Out"), ("Hard", "Out"), ("Depth", "Out")]
+    } else if k == "rivers" || k == "lake" || k == "sea" {
+        [("In", "PrimaryIn, Required"), ("Mask", "In"), ("Out", "PrimaryOut"), ("Water", "Out"), ("Depth", "Out")]
+    } else if k == "export" {
+        [("In", "PrimaryIn, Required"), ("Out", "PrimaryOut")]
+    } else if k == "chokepoint" {
+        [("In", "PrimaryIn"), ("Out", "PrimaryOut")]
+    } else if k == "mixer" {
+        [("In", "PrimaryIn, Required"), ("Layer1", "In"), ("Mask1", "In"), ("Layer2", "In"), ("Mask2", "In"), ("Out", "PrimaryOut")]
+    } else {
+        [("In", "PrimaryIn, Required"), ("Mask", "In"), ("Out", "PrimaryOut")]
+    }
+}
+
+pub fn arena_add_node(
+    mut a: JsonArena,
+    kind: str,
+    name_opt: Option<str>,
+    x: f64,
+    y: f64,
+) -> (i64, u64) fails { TerrainError } {
+    let nodes = arena_nodes_id(a)?
+    let nid = arena_next_node_id(a)?
+    let g3 = arena_is_g3(a)
+    let nname = match name_opt { .Some(s) => s.clone(), .None => kind.clone() }
+    let schema_opt = lookup_node_schema(kind)
+    let full_type = match schema_opt {
+        .Some(sc) => sc.json_type.clone(),
+        .None => "QuadSpinner.Gaea.Nodes.$kind, Gaea.Nodes",
+    }
+    let pdefs = match schema_opt {
+        .Some(sc) => if !sc.ports.is_empty() { sc.ports.clone() } else { default_ports_for_kind(kind) },
+        .None => default_ports_for_kind(kind),
+    }
+
+    let pos_obj = a.alloc_obj([
+        JField { key: "X", val: a.alloc_f64(x) },
+        JField { key: "Y", val: a.alloc_f64(y) },
+    ])
+    let mods_vals = a.alloc_arr([])
+    let mods_obj = a.alloc_obj([
+        JField { key: "$$type", val: a.alloc_str("System.Collections.Generic.List`1[[QuadSpinner.Gaea.Nodes.Modifier, Gaea.Nodes]], System.Private.CoreLib") },
+        JField { key: "$$values", val: mods_vals },
+    ])
+
+    let node_obj = a.alloc_obj([])
+    let pitems: Vec<u64> = Vec.with_capacity<u64>(pdefs.len())
+    for i in 0..pdefs.len() {
+        pitems.push(make_port_obj(mut a, pdefs[i].0, pdefs[i].1, node_obj))
+    }
+    let ports_arr = a.alloc_arr(move pitems)
+    let ports_obj = a.alloc_obj([
+        JField { key: "$$type", val: a.alloc_str("System.Collections.Generic.List`1[[QuadSpinner.Gaea.Engine.Port, Gaea.Engine]], System.Private.CoreLib") },
+        JField { key: "$$values", val: ports_arr },
+    ])
+
+    let fields: Vec<JField> = [
+        JField { key: "$$type", val: a.alloc_str(move full_type) },
+        JField { key: "Id", val: a.alloc_i64(nid) },
+    ]
+    if schema_opt is .Some(sc) {
+        if sc.version is .Some(v) {
+            fields.push(JField { key: "Version", val: a.alloc_i64(v) })
+        }
+    }
+    fields.push(JField { key: "Name", val: a.alloc_str(move nname) })
+    fields.push(JField { key: "Position", val: pos_obj })
+    fields.push(JField { key: "Ports", val: ports_obj })
+    fields.push(JField { key: "Modifiers", val: mods_obj })
+    if g3 {
+        let dirs = a.alloc_obj([])
+        fields.push(JField { key: "Directives", val: dirs })
+    }
+    a.nodes[node_obj] = .Obj { fields: move fields }
+    a.obj_set(nodes, "$nid", node_obj)
+    (nid, node_obj)
+}
+
+pub fn arena_remove_node(mut a: JsonArena, node_ref: str) -> i64 fails { TerrainError } {
+    let (nid, _) = arena_find_node(a, node_ref)?
+    let nodes = arena_nodes_id(a)?
+    // Remove all incoming records referencing nid on other nodes
+    let keys = a.obj_keys(nodes)
+    for i in 0..keys.len() {
+        let .Some(nobj) = a.obj_get(nodes, keys[i]) else { continue }
+        if a.obj_get(nobj, "Ports") is .Some(po) {
+            if a.obj_get(po, "$$values") is .Some(pa) {
+                let pitems = a.arr_items(pa)
+                for pi in 0..pitems.len() {
+                    if a.obj_get(pitems[pi], "Record") is .Some(rec) {
+                        let from_id = match a.obj_get(rec, "From") { .Some(v) => a.as_i64(v) ?? -1, .None => -1 }
+                        if from_id == nid {
+                            let _ = a.obj_remove(pitems[pi], "Record")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = a.obj_remove(nodes, "$nid")
+    nid
+}
+
+priv fn find_port_on_node(a: view JsonArena, node_obj: u64, port_name: str, want_out: bool) -> Option<(str, u64)> {
+    let .Some(po) = a.obj_get(node_obj, "Ports") else { return .None }
+    let .Some(pa) = a.obj_get(po, "$$values") else { return .None }
+    let items = a.arr_items(pa)
+    let want_key = norm_key(port_name)
+    let first_match: Option<(str, u64)> = .None
+    for i in 0..items.len() {
+        let p = items[i]
+        let pn = match a.obj_get(p, "Name") { .Some(v) => a.as_str(v) ?? "", .None => "" }
+        let pt = match a.obj_get(p, "Type") { .Some(v) => a.as_str(v) ?? "", .None => "" }
+        let dir_ok = if want_out { pt.contains("Out") } else { pt.contains("In") }
+        if !dir_ok { continue }
+        if want_key.is_empty() {
+            if pt.starts_with("Primary") {
+                return .Some((move pn, p))
+            }
+            if first_match.is_none() {
+                first_match = .Some((move pn, p))
+            }
+        } else if norm_key(pn) == want_key {
+            return .Some((move pn, p))
+        }
+    }
+    first_match
+}
+
+pub struct WireEndpoints {
+    pub src_ref: str
+    pub src_port: str
+    pub dst_ref: str
+    pub dst_port: str
+}
+
+pub fn arena_connect(mut a: JsonArena, w: WireEndpoints) -> str fails { TerrainError } {
+    let (sid, sobj) = arena_find_node(a, w.src_ref)?
+    let (did, dobj) = arena_find_node(a, w.dst_ref)?
+    if sid == did {
+        fail TerrainError { code: "self_loop", message: "Cannot connect node $sid to itself" }
+    }
+    let .Some((sp_name, _)) = find_port_on_node(a, sobj, w.src_port, true) else {
+        fail TerrainError { code: "unknown_port", message: "No output port '${w.src_port}' on node $sid" }
+    }
+    let .Some((dp_name, dp_obj)) = find_port_on_node(a, dobj, w.dst_port, false) else {
+        fail TerrainError { code: "unknown_port", message: "No input port '${w.dst_port}' on node $did" }
+    }
+    let rec_obj = a.alloc_obj([
+        JField { key: "$$type", val: a.alloc_str("QuadSpinner.Gaea.Engine.PortRecord, Gaea.Engine") },
+        JField { key: "From", val: a.alloc_i64(sid) },
+        JField { key: "To", val: a.alloc_i64(did) },
+        JField { key: "FromPort", val: a.alloc_str(sp_name.clone()) },
+        JField { key: "ToPort", val: a.alloc_str(dp_name.clone()) },
+        JField { key: "IsValid", val: a.alloc_bool(true) },
+    ])
+    a.obj_set(dp_obj, "Record", rec_obj)
+    "$sid.$sp_name -> $did.$dp_name"
+}
+
+pub fn arena_disconnect(mut a: JsonArena, dst_ref: str, dst_port: str) -> str fails { TerrainError } {
+    let (did, dobj) = arena_find_node(a, dst_ref)?
+    let .Some((dp_name, dp_obj)) = find_port_on_node(a, dobj, dst_port, false) else {
+        fail TerrainError { code: "unknown_port", message: "No input port '$dst_port' on node $did" }
+    }
+    let _ = a.obj_remove(dp_obj, "Record")
+    "disconnected $did.$dp_name"
+}
+
+pub fn arena_set_param_json(mut a: JsonArena, node_ref: str, key: str, value_json: str) -> str fails { TerrainError } {
+    let (nid, nobj) = arena_find_node(a, node_ref)?
+    let vdoc = match try std.json.Doc.parse(value_json) {
+        .Ok(d) => d,
+        .Err(_) => {
+            // Treat bare text as string literal
+            let sv = a.alloc_str(value_json.clone())
+            a.obj_set(nobj, key.clone(), sv)
+            return "$nid.$key = \"$value_json\""
+        },
+    }
+    let by_id: Map<str, u64> = Map.new()
+    let pending: Vec<(u64, str)> = []
+    let val_id = import_doc_node(vdoc.root(), mut a, mut by_id, mut pending)?
+    a.obj_set(nobj, key.clone(), val_id)
+    "$nid.$key = $value_json"
+}
+
+pub fn arena_auto_layout(mut a: JsonArena) -> u64 fails { TerrainError } {
+    let nodes = arena_nodes_id(a)?
+    let keys = a.obj_keys(nodes)
+    let x: f64 = 26000.0
+    let y: f64 = 26000.0
+    let col: u64 = 0
+    for i in 0..keys.len() {
+        let .Some(nobj) = a.obj_get(nodes, keys[i]) else { continue }
+        let pos = a.alloc_obj([
+            JField { key: "X", val: a.alloc_f64(x + col.to_f64() * 300.0) },
+            JField { key: "Y", val: a.alloc_f64(y + (i / 6).to_f64() * 250.0) },
+        ])
+        a.obj_set(nobj, "Position", pos)
+        col = (col + 1) % 6
+    }
+    keys.len()
+}
+
+pub fn arena_mark_export(
+    mut a: JsonArena,
+    node_ref: str,
+    filename: str,
+    fmt: str,
+    enabled: bool,
+) -> str fails { TerrainError } {
+    let (nid, nobj) = arena_find_node(a, node_ref)?
+    let g3 = arena_is_g3(a)
+    let stored_fmt = if g3 && fmt == "PNG16" {
+        "PNG64"
+    } else if g3 && fmt == "PNG8" {
+        "PNG16"
+    } else {
+        fmt.clone()
+    }
+    let disabled_arr = a.alloc_arr([])
+    let disabled_obj = a.alloc_obj([
+        JField { key: "$$type", val: a.alloc_str("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib]], System.Private.CoreLib") },
+        JField { key: "$$values", val: disabled_arr },
+    ])
+    let save_obj = a.alloc_obj([
+        JField { key: "$$type", val: a.alloc_str("QuadSpinner.Gaea.Engine.SaveDefinition, Gaea.Engine") },
+        JField { key: "Node", val: a.alloc_i64(nid) },
+        JField { key: "Filename", val: a.alloc_str(filename.clone()) },
+        JField { key: "Format", val: a.alloc_str(move stored_fmt) },
+        JField { key: "IsEnabled", val: a.alloc_bool(enabled) },
+        JField { key: "DisabledInProfiles", val: disabled_obj },
+    ])
+    a.obj_set(nobj, "SaveDefinition", save_obj)
+    // Mark primary output port as IsExporting = true
+    if find_port_on_node(a, nobj, "", true) is .Some((_, pobj)) {
+        a.obj_set(pobj, "IsExporting", a.alloc_bool(enabled))
+    }
+    "marked export node $nid as $filename.$fmt (enabled=$enabled)"
+}
+
+pub fn arena_set_scale(mut a: JsonArena, width_m: f64, relief_m: f64) -> str fails { TerrainError } {
+    if width_m <= 0.0 || relief_m <= 0.0 {
+        fail TerrainError { code: "bad_scale", message: "width_m and relief_m must be positive" }
+    }
+    let terr = arena_terrain_id(a)?
+    let ratio = relief_m / width_m
+    a.obj_set(terr, "Width", a.alloc_f64(width_m))
+    a.obj_set(terr, "Height", a.alloc_f64(relief_m))
+    a.obj_set(terr, "Ratio", a.alloc_f64(ratio))
+    "scale set: width=${width_m}m, relief=${relief_m}m, ratio=$ratio"
+}
+
+pub fn arena_set_resolution(mut a: JsonArena, resolution: i64) -> str fails { TerrainError } {
+    let part = arena_asset_id(a)?
+    if a.obj_get(part, "BuildDefinition") is .Some(bd) {
+        if a.obj_get(bd, "Sizing") is .Some(sz) {
+            a.obj_set(sz, "Resolution", a.alloc_i64(resolution))
+        } else {
+            a.obj_set(bd, "Resolution", a.alloc_i64(resolution))
+        }
+    }
+    "resolution set to $resolution"
+}
+
+pub fn arena_add_variable(
+    mut a: JsonArena,
+    name: str,
+    vtype: str,
+    val_json: str,
+) -> str fails { TerrainError } {
+    let part = arena_asset_id(a)?
+    let auto = match a.obj_get(part, "Automation") {
+        .Some(o) => o,
+        .None => {
+            let vars = a.alloc_obj([])
+            let b_arr = a.alloc_arr([])
+            let binds = a.alloc_obj([JField { key: "$$values", val: b_arr }])
+            let exprs = a.alloc_obj([])
+            let ao = a.alloc_obj([
+                JField { key: "Variables", val: vars },
+                JField { key: "Bindings", val: binds },
+                JField { key: "Expressions", val: exprs },
+            ])
+            a.obj_set(part, "Automation", ao)
+            ao
+        },
+    }
+    let vars = match a.obj_get(auto, "Variables") {
+        .Some(v) => v,
+        .None => {
+            let vo = a.alloc_obj([])
+            a.obj_set(auto, "Variables", vo)
+            vo
+        },
+    }
+    let val_id = match try std.json.Doc.parse(val_json) {
+        .Ok(d) => {
+            let bi: Map<str, u64> = Map.new()
+            let pd: Vec<(u64, str)> = []
+            import_doc_node(d.root(), mut a, mut bi, mut pd)?
+        },
+        .Err(_) => a.alloc_str(val_json.clone()),
+    }
+    let vobj = a.alloc_obj([
+        JField { key: "Name", val: a.alloc_str(name.clone()) },
+        JField { key: "Type", val: a.alloc_str(vtype.clone()) },
+        JField { key: "Value", val: val_id },
+    ])
+    a.obj_set(vars, name.clone(), vobj)
+    "variable $name = $val_json"
+}
+
+pub fn arena_bind_variable(mut a: JsonArena, var_name: str, node_ref: str, param_name: str) -> str fails { TerrainError } {
+    let (nid, _) = arena_find_node(a, node_ref)?
+    let part = arena_asset_id(a)?
+    let .Some(auto) = a.obj_get(part, "Automation") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Automation" }
+    }
+    let .Some(binds) = a.obj_get(auto, "Bindings") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Automation.Bindings" }
+    }
+    let .Some(barr) = a.obj_get(binds, "$$values") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Bindings.$$values" }
+    }
+    let bobj = a.alloc_obj([
+        JField { key: "Variable", val: a.alloc_str(var_name.clone()) },
+        JField { key: "Node", val: a.alloc_i64(nid) },
+        JField { key: "Property", val: a.alloc_str(param_name.clone()) },
+    ])
+    a.arr_push(barr, bobj)
+    "bound $var_name -> $nid.$param_name"
+}
+
+pub fn arena_add_region(mut a: JsonArena, name: str, x: f64, y: f64, size: f64) -> str fails { TerrainError } {
+    let terr = arena_terrain_id(a)?
+    let regions = match a.obj_get(terr, "Regions") {
+        .Some(r) => r,
+        .None => {
+            let arr = a.alloc_arr([])
+            let ro = a.alloc_obj([JField { key: "$$values", val: arr }])
+            a.obj_set(terr, "Regions", ro)
+            ro
+        },
+    }
+    let .Some(rarr) = a.obj_get(regions, "$$values") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Regions.$$values" }
+    }
+    let robj = a.alloc_obj([
+        JField { key: "Name", val: a.alloc_str(name.clone()) },
+        JField { key: "X", val: a.alloc_f64(x) },
+        JField { key: "Y", val: a.alloc_f64(y) },
+        JField { key: "Size", val: a.alloc_f64(size) },
+    ])
+    a.arr_push(rarr, robj)
+    "added region $name"
+}

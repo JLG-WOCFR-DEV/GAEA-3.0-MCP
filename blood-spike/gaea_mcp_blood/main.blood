@@ -1,0 +1,376 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json)
+pub struct GaeaArgs {
+    pub action: str
+    pub lines: u64 = 20
+}
+
+@derive(std.Json)
+pub struct CatalogArgs {
+    pub action: str
+    pub name: Option<str> = .None
+    pub search: Option<str> = .None
+    pub limit: u64 = 200
+    pub detail: bool = false
+}
+
+@derive(std.Json)
+pub struct InspectArgs {
+    pub action: str
+    pub file: str
+    pub node: Option<str> = .None
+    pub other: Option<str> = .None
+    pub search: Option<str> = .None
+    pub detail: bool = true
+}
+
+@derive(std.Json)
+pub struct BenchTerrainRow {
+    pub label: str
+    pub bytes: u64
+    pub nodes: u64
+    pub wires: u64
+    pub errors: u64
+    pub warnings: u64
+    pub parse_ms_median: f64
+    pub summary_ms_median: f64
+    pub validate_ms_median: f64
+    pub total_ms_median: f64
+}
+
+@derive(std.Json)
+pub struct BenchImageRow {
+    pub label: str
+    pub bytes: u64
+    pub load_png16_ms_median: f64
+    pub stats_ms_median: f64
+    pub load_plus_stats_ms_median: f64
+    pub write_raw16_ms_median: f64
+    pub load_plus_raw16_ms_median: f64
+    pub write_tiff16_ms_median: f64
+    pub stats: HeightmapStats
+}
+
+@derive(std.Json)
+pub struct BenchReport {
+    pub terrains: Vec<BenchTerrainRow>
+    pub images: Vec<BenchImageRow>
+}
+
+priv fn handle_gaea(args: GaeaArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, std.sys.Process, GaeaWin32 } {
+    mcp.Tool.Result.text(gaea_tool_action(args.action, args.lines))
+}
+
+priv fn handle_catalog(args: CatalogArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    mcp.Tool.Result.text(catalog_tool_action(args.action, args.name, args.search, args.limit, args.detail))
+}
+
+priv fn handle_inspect(args: InspectArgs) -> mcp.Tool.Result needs { std.sys.Env, std.sys.Fs, GaeaWin32 } {
+    let cfg = load_app_config()
+    let path = resolve_terrain_path(cfg, args.file) catch {
+        e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+    }
+    let raw = match try std.sys.Fs.read(path) {
+        .Ok(b) => b,
+        .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+    }
+    let doc = match try parse_terrain_doc(raw) {
+        .Ok(d) => d,
+        .Err(e) => return mcp.Tool.Result.error("${e.code}: ${e.message}"),
+    }
+    if args.action == "summary" {
+        match try summarize_doc(doc) {
+            .Ok(s) => mcp.Tool.Result.text(std.json.encode(s)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "explain" {
+        match try explain_doc(doc) {
+            .Ok(ex) => mcp.Tool.Result.text(std.json.encode(ex)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "find_nodes" {
+        match try find_nodes_doc(doc, args.search ?? "") {
+            .Ok(hits) => mcp.Tool.Result.text(std.json.encode(hits)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "trace_up" || args.action == "trace_down" {
+        let .Some(nref) = args.node else {
+            return mcp.Tool.Result.error("missing_argument: ${args.action} needs node")
+        }
+        match try trace_nodes_doc(doc, nref, args.action == "trace_up") {
+            .Ok(hits) => mcp.Tool.Result.text(std.json.encode(hits)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "diff" {
+        let .Some(other_ref) = args.other else {
+            return mcp.Tool.Result.error("missing_argument: diff needs other")
+        }
+        let other_path = resolve_terrain_path(cfg, other_ref) catch {
+            e => return mcp.Tool.Result.error("${e.code}: ${e.message}")
+        }
+        let raw_b = match try std.sys.Fs.read(other_path) {
+            .Ok(b) => b,
+            .Err(e) => return mcp.Tool.Result.error("read_failed: ${e.kind} (${e.path})"),
+        }
+        let doc_b = match try parse_terrain_doc(raw_b) {
+            .Ok(d) => d,
+            .Err(e) => return mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+        match try diff_docs(path, doc, other_path, doc_b) {
+            .Ok(d) => mcp.Tool.Result.text(std.json.encode(d)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "bake_state" {
+        match try bake_state_doc(path, doc) {
+            .Ok(bs) => mcp.Tool.Result.text(std.json.encode(bs)),
+            .Err(e) => mcp.Tool.Result.error("${e.code}: ${e.message}"),
+        }
+    } else if args.action == "validate" {
+        let rep = validate_doc(doc)
+        mcp.Tool.Result.text(std.json.encode(rep))
+    } else {
+        mcp.Tool.Result.error("unknown action: ${args.action}")
+    }
+}
+
+priv fn median_ms(mut ns_samples: Vec<u64>) -> f64 {
+    ns_samples.sort()
+    let n = ns_samples.len()
+    let mid_ns = if n == 0 {
+        0.0
+    } else if n % 2 == 1 {
+        ns_samples[n / 2].to_f64()
+    } else {
+        0.5 * (ns_samples[n / 2 - 1].to_f64() + ns_samples[n / 2].to_f64())
+    }
+    std.f64.round_ties_even((mid_ns / 1000000.0) * 1000.0) / 1000.0
+}
+
+priv fn bench_terrain(label: str, path: str, iters: u64) -> BenchTerrainRow needs { std.sys.Fs } fails { std.sys.IoError, TerrainError } {
+    let raw = std.sys.Fs.read(path)?
+    let sz = raw.len()
+    let d0 = parse_terrain_doc(raw)?
+    let s0 = summarize_doc(d0)?
+    let v0 = validate_doc(d0)
+
+    let t_parse: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_sum: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_val: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_tot: Vec<u64> = Vec.with_capacity<u64>(iters)
+
+    for _ in 0..iters {
+        let a0 = std.perf.now_ns()
+        let bytes = std.sys.Fs.read(path)?
+        let doc = parse_terrain_doc(bytes)?
+        let a1 = std.perf.now_ns()
+        let _ = summarize_doc(doc)?
+        let a2 = std.perf.now_ns()
+        let _ = validate_doc(doc)
+        let a3 = std.perf.now_ns()
+        t_parse.push(a1 - a0)
+        t_sum.push(a2 - a1)
+        t_val.push(a3 - a2)
+        t_tot.push(a3 - a0)
+    }
+
+    BenchTerrainRow {
+        label: label.clone(),
+        bytes: sz,
+        nodes: s0.nodes,
+        wires: s0.wires,
+        errors: v0.errors,
+        warnings: v0.warnings,
+        parse_ms_median: median_ms(mut t_parse),
+        summary_ms_median: median_ms(mut t_sum),
+        validate_ms_median: median_ms(mut t_val),
+        total_ms_median: median_ms(mut t_tot),
+    }
+}
+
+priv fn bench_image(label: str, path: str, tmp_dir: str, iters: u64) -> BenchImageRow needs { std.sys.Fs } fails { std.sys.IoError, HeightmapError } {
+    let raw0 = std.sys.Fs.read(path)?
+    let sz = raw0.len()
+    let hm0 = decode_png_gray(raw0)?
+    let st0 = compute_stats(hm0, 5000.0, 2500.0)
+
+    let t_load: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_stats: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_ls: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_raw: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_lr: Vec<u64> = Vec.with_capacity<u64>(iters)
+    let t_tif: Vec<u64> = Vec.with_capacity<u64>(iters)
+
+    for idx in 0..iters {
+        let a0 = std.perf.now_ns()
+        let raw = std.sys.Fs.read(path)?
+        let hm = decode_png_gray(raw)?
+        let a1 = std.perf.now_ns()
+        let _ = compute_stats(hm, 5000.0, 2500.0)
+        let a2 = std.perf.now_ns()
+        let raw_bytes = encode_raw16(hm)
+        std.sys.Fs.write("$tmp_dir\\${label}_${idx}.r16", raw_bytes)?
+        let a3 = std.perf.now_ns()
+        let tif_bytes = encode_tiff16(hm)
+        std.sys.Fs.write("$tmp_dir\\${label}_${idx}.tif", tif_bytes)?
+        let a4 = std.perf.now_ns()
+
+        t_load.push(a1 - a0)
+        t_stats.push(a2 - a1)
+        t_ls.push(a2 - a0)
+        t_raw.push(a3 - a2)
+        t_lr.push((a1 - a0) + (a3 - a2))
+        t_tif.push(a4 - a3)
+    }
+
+    BenchImageRow {
+        label: label.clone(),
+        bytes: sz,
+        load_png16_ms_median: median_ms(mut t_load),
+        stats_ms_median: median_ms(mut t_stats),
+        load_plus_stats_ms_median: median_ms(mut t_ls),
+        write_raw16_ms_median: median_ms(mut t_raw),
+        load_plus_raw16_ms_median: median_ms(mut t_lr),
+        write_tiff16_ms_median: median_ms(mut t_tif),
+        stats: st0,
+    }
+}
+
+priv fn run_bench(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 7 {
+        std.sys.Stdio.eprintln("usage: --bench <tmp_dir> <empty_g3> <hero> <glacier> <hm1024> <hm2048>")
+        return 2
+    }
+    let tmp_dir = args[1]
+    try {
+        let terrains: Vec<BenchTerrainRow> = []
+        terrains.push(bench_terrain("empty_terrain_g3", args[2], 30)?)
+        terrains.push(bench_terrain("hero_terrain", args[3], 30)?)
+        terrains.push(bench_terrain("glacier_complex", args[4], 30)?)
+        let images: Vec<BenchImageRow> = []
+        images.push(bench_image("heightmap_1024", args[5], tmp_dir, 10)?)
+        images.push(bench_image("heightmap_2048", args[6], tmp_dir, 10)?)
+        let rep = BenchReport { terrains: move terrains, images: move images }
+        std.sys.Stdio.write_out("${std.json.encode(rep)}\n")?
+        0
+    } catch {
+        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("io error: $kind ($path)"); 1 }
+        TerrainError { message, .. } => { std.sys.Stdio.eprintln("terrain error: $message"); 1 }
+        HeightmapError { message, .. } => { std.sys.Stdio.eprintln("heightmap error: $message"); 1 }
+    }
+}
+
+priv fn build_full_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let s_gaea = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["info","doctor","logs","config"]},"lines":{"type":"integer"}},"required":["action"]}"#)?
+    let s_catalog = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["list_nodes","describe_node","search_examples","list_presets","list_modifiers"]},"name":{"type":"string"},"search":{"type":"string"},"limit":{"type":"integer"},"detail":{"type":"boolean"}},"required":["action"]}"#)?
+    let s_create = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["from_spec","from_preset","from_heightmap","from_dem","from_reference"]},"name":{"type":"string"},"preset":{"type":"string"},"spec_json":{"type":"string"},"knobs_json":{"type":"string"},"image_path":{"type":"string"},"seed":{"type":"integer"},"resolution":{"type":"integer"},"width_m":{"type":"number"},"relief_m":{"type":"number"},"save_to":{"type":"string"}},"required":["action"]}"#)?
+    let s_inspect = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["summary","explain","find_nodes","trace_up","trace_down","diff","validate","bake_state"]},"file":{"type":"string"},"node":{"type":"string"},"other":{"type":"string"},"search":{"type":"string"},"detail":{"type":"boolean"}},"required":["action","file"]}"#)?
+    let s_graph = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["add_node","remove_node","duplicate_node","replace_node","connect","disconnect","insert_between","set_param","auto_layout","list_tabs","add_tab","rename_tab","move_to_tab","rename_group","ungroup","set_position","lock_preview","set_underlay","ignore_underlay","copy_properties","save_macro","insert_macro","undo","redo","bypass","unbake","rename","set_shape","bookmark","add_portal","group","add_note","add_modifier","reorder_modifiers","set_expression","insert_chokepoint"]},"file":{"type":"string"},"node":{"type":"string"},"node_type":{"type":"string"},"name":{"type":"string"},"source":{"type":"string"},"source_port":{"type":"string"},"target":{"type":"string"},"target_port":{"type":"string"},"param":{"type":"string"},"value":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"enabled":{"type":"boolean"},"save_to":{"type":"string"}},"required":["action","file"]}"#)?
+    let s_build = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["start","variations","sweep","region"]},"file":{"type":"string"},"resolution":{"type":"integer"},"seed":{"type":"integer"},"profile":{"type":"string"},"region":{"type":"string"},"ignore_cache":{"type":"boolean"},"safe_mode":{"type":"boolean"},"count":{"type":"integer"}},"required":["action","file"]}"#)?
+    let s_jobs = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["status","cancel","queue","outputs","report","manifest","estimate"]},"job":{"type":"string"},"file":{"type":"string"},"resolution":{"type":"integer"},"detail":{"type":"boolean"}},"required":["action"]}"#)?
+    let s_preview = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["image","stats","render3d","overlay","sheet","compare"]},"image_path":{"type":"string"},"other_path":{"type":"string"},"size":{"type":"integer"},"png":{"type":"boolean"},"mode":{"type":"string"},"width_m":{"type":"number"},"relief_m":{"type":"number"},"detail":{"type":"boolean"}},"required":["action"]}"#)?
+    let s_files = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","versions","restore","rename","archive","unarchive","open_in_gaea","open_folder","save_as_preset","list_macros","inspect_macro","install_macro","sandbox_list","pin","unpin","promote","sandbox_clean","sandbox_size","cache_clean","allow_folder"]},"file":{"type":"string"},"name":{"type":"string"},"folder":{"type":"string"},"version":{"type":"string"},"detail":{"type":"boolean"}},"required":["action"]}"#)?
+    let s_images = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["prepare","inspect_dem","make_mask","crop","convert_output","package"]},"image_path":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string"},"size":{"type":"integer"},"invert":{"type":"boolean"},"fit":{"type":"string"},"normalise":{"type":"boolean"},"mode":{"type":"string"},"low":{"type":"number"},"high":{"type":"number"},"feather":{"type":"number"},"depth_m":{"type":"number"},"river_from":{"type":"array"},"river_to":{"type":"array"},"box_rect":{"type":"array"},"format":{"type":"string","enum":["PNG16","PNG8","TIFF16","TIFF32","JPEG","RAW16"]},"output_path":{"type":"string"},"file":{"type":"string"},"width_m":{"type":"number"},"relief_m":{"type":"number"},"detail":{"type":"boolean"}},"required":["action"]}"#)?
+    let s_vars = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","add","set","bind","unbind","add_var_node","expose_knobs"]},"file":{"type":"string"},"name":{"type":"string"},"var_type":{"type":"string"},"value":{"type":"string"},"node":{"type":"string"},"param":{"type":"string"},"save_to":{"type":"string"}},"required":["action","file"]}"#)?
+    let s_exports = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","mark_node","mark_port","add_export_node","apply_preset","to_blender"]},"file":{"type":"string"},"node":{"type":"string"},"filename":{"type":"string"},"format":{"type":"string"},"enabled":{"type":"boolean"},"preset":{"type":"string"},"save_to":{"type":"string"}},"required":["action","file"]}"#)?
+    let s_settings = mcp.Schema.parse(r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","set_build","set_scale","save_profile","apply_profile","add_region","rename_region","color_region","delete_region"]},"file":{"type":"string"},"resolution":{"type":"integer"},"bake_resolution":{"type":"integer"},"width_m":{"type":"number"},"relief_m":{"type":"number"},"name":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"size":{"type":"number"},"save_to":{"type":"string"}},"required":["action","file"]}"#)?
+
+    mcp.Catalog.new(
+        mcp.Catalog.Spec {
+            tools: [
+                mcp.Tool.new("gaea", "Server status: info, doctor, logs, config.", move s_gaea),
+                mcp.Tool.new("catalog", "Gaea node catalog: list/describe nodes, examples, presets, modifiers.", move s_catalog),
+                mcp.Tool.new("create", "Create a new terrain from spec, preset, heightmap, DEM, or reference.", move s_create),
+                mcp.Tool.new("inspect", "Read a terrain: summary, explain, find_nodes, trace, diff, validate, bake_state.", move s_inspect),
+                mcp.Tool.new("graph", "Edit a terrain graph: nodes, wires, params, layout, modifiers, notes, macros.", move s_graph),
+                mcp.Tool.new("build", "Run headless Gaea.Swarm.exe builds: start, variations, sweep, region.", move s_build),
+                mcp.Tool.new("jobs", "Inspect and manage build jobs: status, cancel, queue, outputs, report, manifest, estimate.", move s_jobs),
+                mcp.Tool.new("preview", "Render build outputs: image, stats, render3d, overlay, sheet, compare.", move s_preview),
+                mcp.Tool.new("files", "Manage terrain files, versions, sandbox, macros, cache, and Gaea UI open.", move s_files),
+                mcp.Tool.new("images", "Prepare heightmaps/DEMs, inspect_dem, masks, crop, convert_output, package ZIP.", move s_images),
+                mcp.Tool.new("vars", "Manage automation variables and node parameter bindings.", move s_vars),
+                mcp.Tool.new("exports", "Manage export marks, formats, engine presets, and Blender scene export.", move s_exports),
+                mcp.Tool.new("settings", "Manage build resolution, terrain scale in metres, profiles, and regions.", move s_settings),
+            ],
+            prompts: .Static { items: builtin_prompts() },
+        },
+    )?
+}
+
+priv fn run_mcp_stdio() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, GaeaWin32 } {
+    try {
+        let catalog = build_full_catalog()?
+        let session = mcp.Session.new(mcp.Session.Config.new("gaea-mcp", SERVER_VERSION.clone()), move catalog)?
+        let runner = mcp.stdio.Runner.new()
+        let job_store = JobStore.new()
+
+        while runner.next(mut session)? is .Some(event) {
+            match move event {
+                .CallTool { call } => {
+                    let result = if call.name == "gaea" {
+                        match try call.decode<GaeaArgs>() { .Ok(a) => handle_gaea(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "catalog" {
+                        match try call.decode<CatalogArgs>() { .Ok(a) => handle_catalog(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "create" {
+                        match try call.decode<CreateArgs>() { .Ok(a) => handle_create_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "inspect" {
+                        match try call.decode<InspectArgs>() { .Ok(a) => handle_inspect(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "graph" {
+                        match try call.decode<GraphArgs>() { .Ok(a) => handle_graph_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "build" {
+                        match try call.decode<BuildArgs>() { .Ok(a) => handle_build_tool(mut job_store, a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "jobs" {
+                        match try call.decode<JobsArgs>() { .Ok(a) => handle_jobs_tool(job_store, a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "preview" {
+                        match try call.decode<PreviewArgs>() { .Ok(a) => handle_preview_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "files" {
+                        match try call.decode<FilesArgs>() { .Ok(a) => handle_files_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "images" {
+                        match try call.decode<ImagesArgs>() { .Ok(a) => handle_images_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "vars" {
+                        match try call.decode<VarsArgs>() { .Ok(a) => handle_vars_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "exports" {
+                        match try call.decode<ExportsArgs>() { .Ok(a) => handle_exports_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else if call.name == "settings" {
+                        match try call.decode<SettingsArgs>() { .Ok(a) => handle_settings_tool(a), .Err(b) => mcp.Tool.Result.error(b.format()) }
+                    } else {
+                        mcp.Tool.Result.error("unknown tool: ${call.name}")
+                    }
+                    let _ = session.reply_tool(call.id, move result)
+                },
+                .GetPrompt { request } => {
+                    let res = handle_prompt_get(request)
+                    let _ = session.reply_prompt(request.id, move res)
+                },
+                _ => (),
+            }
+        }
+        0
+    } catch {
+        mcp.Error { message, .. } => { std.sys.Stdio.eprintln("mcp error: $message"); 1 }
+        mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln("stdio error: $message"); 1 }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    provide { GaeaWin32 } {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "--bench" {
+            run_bench(args)
+        } else if !args.is_empty() && args[0] == "--roundtrip" && args.len() >= 2 {
+            try {
+                let raw = std.sys.Fs.read(args[1])?
+                let arena = load_terrain_arena(raw)?
+                let dumped = dumps_terrain_arena(arena)
+                let _ = check_terrain_text(dumped)?
+                std.sys.Stdio.write_out("$dumped")?
+                0
+            } catch {
+                std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("io: $kind $path"); 1 }
+                TerrainError { message, .. } => { std.sys.Stdio.eprintln("terrain: $message"); 1 }
+            }
+        } else {
+            run_mcp_stdio()
+        }
+    }
+}

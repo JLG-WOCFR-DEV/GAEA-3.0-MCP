@@ -1,0 +1,1110 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TerrainError {
+    pub code: str
+    pub message: str
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct ExportInfo {
+    pub node: i64
+    pub name: str
+    pub filename: str
+    pub format: str
+    pub enabled: bool
+    pub ports: Vec<str>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TypeCount {
+    pub kind: str
+    pub count: u64
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct TerrainSummary {
+    pub gaea_version: str
+    pub resolution: i64
+    pub nodes: u64
+    pub wires: u64
+    pub types: Vec<TypeCount>
+    pub exports: Vec<ExportInfo>
+    pub variables: Vec<str>
+    pub bindings: u64
+    pub groups: Vec<str>
+    pub notes: u64
+    pub regions: Vec<str>
+    pub profiles: Vec<str>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct NodeExplain {
+    pub id: i64
+    pub kind: str
+    pub name: str
+    pub inputs: Vec<str>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct ValidationIssue {
+    pub level: str
+    pub code: str
+    pub message: str
+    pub fix: str
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct ValidationReport {
+    pub errors: u64
+    pub warnings: u64
+    pub issues: Vec<ValidationIssue>
+}
+
+priv struct Wire {
+    from: i64
+    from_port: str
+    to: i64
+    to_port: str
+}
+
+priv struct PortSummary {
+    name: str
+    kind: str
+    is_exporting: bool
+}
+
+priv struct NodeSummary {
+    id: i64
+    ref_id: str
+    kind: str
+    name: str
+    is_g3: bool
+    ports: Vec<PortSummary>
+}
+
+// Strip UTF-8 BOM and trailing commas before '}' or ']' outside JSON strings.
+pub fn sanitize_terrain_bytes(raw: [u8]) -> Vec<u8> {
+    let start: u64 = if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
+        3
+    } else {
+        0
+    }
+    let n = raw.len()
+    let out = Vec.with_capacity<u8>(n - start)
+    let i = start
+    let in_str = false
+    let escaped = false
+    while i < n {
+        let b = raw[i]
+        if in_str {
+            out.push(b)
+            if escaped {
+                escaped = false
+            } else if b == 92 {
+                escaped = true
+            } else if b == 34 {
+                in_str = false
+            }
+            i += 1
+        } else if b == 34 {
+            in_str = true
+            out.push(b)
+            i += 1
+        } else if b == 44 {
+            // Look ahead past whitespace for '}' (125) or ']' (93)
+            let j = i + 1
+            while j < n && (raw[j] == 32 || raw[j] == 9 || raw[j] == 10 || raw[j] == 13) {
+                j += 1
+            }
+            if j < n && (raw[j] == 125 || raw[j] == 93) {
+                // Skip trailing comma
+                i += 1
+            } else {
+                out.push(b)
+                i += 1
+            }
+        } else {
+            out.push(b)
+            i += 1
+        }
+    }
+    out
+}
+
+pub fn parse_terrain_doc(raw: [u8]) -> std.json.Doc fails { TerrainError } {
+    let has_bom = raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF
+    let doc = std.json.Doc.new()
+    if !has_bom {
+        let direct = try doc.parse_bytes_into(raw)
+        if direct is .Ok(_) {
+            return doc
+        }
+    }
+    let cleaned = sanitize_terrain_bytes(raw)
+    match try doc.parse_bytes_into(cleaned) {
+        .Ok(_) => doc,
+        .Err(bad) => fail TerrainError {
+            code: "bad_json",
+            message: bad.format(),
+        },
+    }
+}
+
+priv fn node_kind_from_type(t: str) -> str {
+    // "QuadSpinner.Gaea.Nodes.Erosion2, Gaea.Nodes" -> "Erosion2"
+    let head = match try t.find(",") {
+        .Ok(idx) => t[0..idx].clone(),
+        .Err(_) => t.clone(),
+    }
+    let parts = head.split(".")
+    if parts.is_empty() {
+        head
+    } else {
+        parts[parts.len() - 1].clone()
+    }
+}
+
+priv fn format_export_name(raw_fmt: str, is_g3: bool) -> str {
+    if !is_g3 {
+        return raw_fmt.clone()
+    }
+    if raw_fmt == "PNG64" {
+        "PNG16"
+    } else if raw_fmt == "PNG16" {
+        "PNG8"
+    } else {
+        raw_fmt.clone()
+    }
+}
+
+priv fn build_resolution(asset_node: std.json.DocNode) -> i64 {
+    let .Some(bd) = asset_node.get("BuildDefinition") else { return 0 }
+    if bd.get("Sizing") is .Some(sizing) {
+        if sizing.get("Resolution") is .Some(r) {
+            if r.as_i64() is .Some(v) {
+                return v
+            }
+        }
+    }
+    if bd.get("Resolution") is .Some(r) {
+        if r.as_i64() is .Some(v) {
+            return v
+        }
+    }
+    0
+}
+
+priv fn collect_wires_and_nodes(
+    nodes_obj: std.json.DocNode,
+) -> (Vec<NodeSummary>, Vec<Wire>) {
+    let node_list: Vec<NodeSummary> = []
+    let wires: Vec<Wire> = []
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(field) {
+        let k = field.key_str()
+        if k.starts_with("$") {
+            continue
+        }
+        let n = field.value
+        if !n.is_object() {
+            continue
+        }
+        let id: i64 = match n.get("Id") {
+            .Some(v) => v.as_i64() ?? -1,
+            .None => -1,
+        }
+        let ref_id = match n.get("$$id") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let raw_type = match n.get("$$type") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let kind = node_kind_from_type(raw_type)
+        let name = match n.get("Name") {
+            .Some(v) => v.as_str() ?? kind.clone(),
+            .None => kind.clone(),
+        }
+        let is_g3 = n.get("Directives").is_some()
+        let ports: Vec<PortSummary> = []
+        if n.get("Ports") is .Some(p_obj) {
+            if p_obj.get("$$values") is .Some(p_arr) {
+                let pe = p_arr.elems()
+                while pe.next(p_arr) is .Some(port) {
+                    let pname = match port.get("Name") {
+                        .Some(v) => v.as_str() ?? "",
+                        .None => "",
+                    }
+                    let ptype = match port.get("Type") {
+                        .Some(v) => v.as_str() ?? "",
+                        .None => "",
+                    }
+                    let is_exp = match port.get("IsExporting") {
+                        .Some(v) => v.as_bool() ?? false,
+                        .None => false,
+                    }
+                    if port.get("Record") is .Some(rec) {
+                        let from_id = match rec.get("From") {
+                            .Some(v) => v.as_i64() ?? -1,
+                            .None => -1,
+                        }
+                        let from_port = match rec.get("FromPort") {
+                            .Some(v) => v.as_str() ?? "",
+                            .None => "",
+                        }
+                        let to_id = match rec.get("To") {
+                            .Some(v) => v.as_i64() ?? id,
+                            .None => id,
+                        }
+                        let to_port = match rec.get("ToPort") {
+                            .Some(v) => v.as_str() ?? pname.clone(),
+                            .None => pname.clone(),
+                        }
+                        wires.push(Wire {
+                            from: from_id,
+                            from_port: move from_port,
+                            to: to_id,
+                            to_port: move to_port,
+                        })
+                    }
+                    ports.push(PortSummary {
+                        name: move pname,
+                        kind: move ptype,
+                        is_exporting: is_exp,
+                    })
+                }
+            }
+        }
+        node_list.push(NodeSummary {
+            id: id,
+            ref_id: move ref_id,
+            kind: move kind,
+            name: move name,
+            is_g3: is_g3,
+            ports: move ports,
+        })
+    }
+    (node_list, wires)
+}
+
+pub fn summarize_doc(doc: view std.json.Doc) -> TerrainSummary fails { TerrainError } {
+    let root = doc.root()
+    if !root.is_object() {
+        fail TerrainError { code: "bad_terrain", message: "Top level is not a JSON object" }
+    }
+    let gaea_ver = match root.get("Metadata") {
+        .Some(meta) => match meta.get("Version") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+    let .Some(assets) = root.get("Assets") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets" }
+    }
+    let .Some(vals) = assets.get("$$values") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets.$$values" }
+    }
+    let .Some(part) = vals.at(0) else {
+        fail TerrainError { code: "bad_terrain", message: "Empty Assets.$$values" }
+    }
+    let res = build_resolution(part)
+    let .Some(terrain_obj) = part.get("Terrain") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets[0].Terrain" }
+    }
+    let .Some(nodes_obj) = terrain_obj.get("Nodes") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets[0].Terrain.Nodes" }
+    }
+
+    let (node_list, wires) = collect_wires_and_nodes(nodes_obj)
+
+    // Count types
+    let kind_counts: Map<str, u64> = Map.new()
+    for i in 0..node_list.len() {
+        let k = node_list[i].kind.clone()
+        let prev = kind_counts.lookup(k) ?? 0
+        kind_counts.insert(move k, prev + 1)
+    }
+    let types: Vec<TypeCount> = []
+    kind_counts.for_each { k, v =>
+        types.push(TypeCount { kind: k.clone(), count: v })
+    }
+    types.sort_by { a, b =>
+        if a.count > b.count {
+            .Less
+        } else if a.count < b.count {
+            .Greater
+        } else if a.kind < b.kind {
+            .Less
+        } else if a.kind > b.kind {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+
+    // Collect exports (SaveDefinition on nodes)
+    let exports_out: Vec<ExportInfo> = []
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(field) {
+        if field.key_str().starts_with("$") {
+            continue
+        }
+        let n = field.value
+        let .Some(save) = n.get("SaveDefinition") else { continue }
+        if !save.is_object() {
+            continue
+        }
+        let id = match n.get("Id") {
+            .Some(v) => v.as_i64() ?? -1,
+            .None => -1,
+        }
+        let name = match n.get("Name") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let filename = match save.get("Filename") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let raw_fmt = match save.get("Format") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let is_g3 = n.get("Directives").is_some()
+        let enabled = match save.get("IsEnabled") {
+            .Some(v) => v.as_bool() ?? false,
+            .None => false,
+        }
+        let exp_ports: Vec<str> = []
+        if n.get("Ports") is .Some(p_obj) {
+            if p_obj.get("$$values") is .Some(p_arr) {
+                let pe = p_arr.elems()
+                while pe.next(p_arr) is .Some(p) {
+                    let is_exp = match p.get("IsExporting") {
+                        .Some(v) => v.as_bool() ?? false,
+                        .None => false,
+                    }
+                    let ptype = match p.get("Type") {
+                        .Some(v) => v.as_str() ?? "",
+                        .None => "",
+                    }
+                    if is_exp && ptype.contains("Out") {
+                        if p.get("Name") is .Some(pn) {
+                            if pn.as_str() is .Some(s) {
+                                exp_ports.push(move s)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        exports_out.push(ExportInfo {
+            node: id,
+            name: move name,
+            filename: move filename,
+            format: format_export_name(raw_fmt, is_g3),
+            enabled: enabled,
+            ports: move exp_ports,
+        })
+    }
+
+    // Automation: variables & bindings
+    let variables: Vec<str> = []
+    let bindings_count: u64 = 0
+    if part.get("Automation") is .Some(auto) {
+        if auto.get("Variables") is .Some(vars_obj) {
+            let vit = vars_obj.fields()
+            while vit.next(vars_obj) is .Some(vf) {
+                let vk = vf.key_str()
+                if !vk.starts_with("$") {
+                    variables.push(move vk)
+                }
+            }
+        }
+        if auto.get("Bindings") is .Some(b_obj) {
+            if b_obj.get("$$values") is .Some(b_arr) {
+                bindings_count = b_arr.len()
+            }
+        }
+    }
+
+    // Groups, Notes, Regions, BuildProfiles
+    let groups: Vec<str> = []
+    if terrain_obj.get("Groups") is .Some(g_obj) {
+        let git = g_obj.fields()
+        while git.next(g_obj) is .Some(gf) {
+            if !gf.key_str().starts_with("$") {
+                if gf.value.get("Name") is .Some(gn) {
+                    if gn.as_str() is .Some(s) {
+                        groups.push(move s)
+                    }
+                }
+            }
+        }
+    }
+    let notes_count: u64 = 0
+    if terrain_obj.get("Notes") is .Some(n_obj) {
+        let nit = n_obj.fields()
+        while nit.next(n_obj) is .Some(nf) {
+            if !nf.key_str().starts_with("$") {
+                notes_count += 1
+            }
+        }
+    }
+    let regions: Vec<str> = []
+    if terrain_obj.get("Regions") is .Some(r_obj) {
+        if r_obj.get("$$values") is .Some(r_arr) {
+            let rit = r_arr.elems()
+            while rit.next(r_arr) is .Some(rn) {
+                if rn.get("Name") is .Some(nm) {
+                    if nm.as_str() is .Some(s) {
+                        regions.push(move s)
+                    }
+                }
+            }
+        }
+    }
+    let profiles: Vec<str> = []
+    if part.get("BuildProfiles") is .Some(p_obj) {
+        let pit = p_obj.fields()
+        while pit.next(p_obj) is .Some(pf) {
+            let pk = pf.key_str()
+            if !pk.starts_with("$") {
+                profiles.push(move pk)
+            }
+        }
+    }
+
+    TerrainSummary {
+        gaea_version: move gaea_ver,
+        resolution: res,
+        nodes: node_list.len(),
+        wires: wires.len(),
+        types: move types,
+        exports: move exports_out,
+        variables: move variables,
+        bindings: bindings_count,
+        groups: move groups,
+        notes: notes_count,
+        regions: move regions,
+        profiles: move profiles,
+    }
+}
+
+pub fn explain_doc(doc: view std.json.Doc) -> Vec<NodeExplain> fails { TerrainError } {
+    let root = doc.root()
+    let .Some(assets) = root.get("Assets") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets" }
+    }
+    let .Some(vals) = assets.get("$$values") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Assets.$$values" }
+    }
+    let .Some(part) = vals.at(0) else {
+        fail TerrainError { code: "bad_terrain", message: "Empty Assets.$$values" }
+    }
+    let .Some(terrain_obj) = part.get("Terrain") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Terrain" }
+    }
+    let .Some(nodes_obj) = terrain_obj.get("Nodes") else {
+        fail TerrainError { code: "bad_terrain", message: "Missing Terrain.Nodes" }
+    }
+    let (node_list, wires) = collect_wires_and_nodes(nodes_obj)
+
+    // Topological flow order (matching views.flow_order)
+    let id_to_idx: Map<i64, u64> = Map.new()
+    for i in 0..node_list.len() {
+        id_to_idx.insert(node_list[i].id, i)
+    }
+    let sources: Vec<Vec<u64>> = []
+    let input_labels: Vec<Vec<str>> = []
+    for _ in 0..node_list.len() {
+        sources.push([])
+        input_labels.push([])
+    }
+    for i in 0..wires.len() {
+        let w = wires[i]
+        if id_to_idx.lookup(w.from) is .Some(si) {
+            if id_to_idx.lookup(w.to) is .Some(ti) {
+                sources[ti].push(si)
+                input_labels[ti].push("${w.to_port}<-${w.from}.${w.from_port}")
+            }
+        }
+    }
+
+    let done: Vec<bool> = Vec.filled<bool>(node_list.len(), false)
+    let order: Vec<u64> = Vec.with_capacity<u64>(node_list.len())
+    let remaining = node_list.len()
+    while remaining > 0 {
+        let progressed = false
+        for i in 0..node_list.len() {
+            if done[i] {
+                continue
+            }
+            let ready = for j in 0..sources[i].len() {
+                if !done[sources[i][j]] {
+                    break false
+                }
+            } else {
+                true
+            }
+            if ready {
+                done[i] = true
+                order.push(i)
+                remaining -= 1
+                progressed = true
+            }
+        }
+        if !progressed {
+            // Break cycle by taking first undone node
+            for i in 0..node_list.len() {
+                if !done[i] {
+                    done[i] = true
+                    order.push(i)
+                    remaining -= 1
+                    break
+                }
+            }
+        }
+    }
+
+    let out: Vec<NodeExplain> = Vec.with_capacity<NodeExplain>(order.len())
+    for k in 0..order.len() {
+        let idx = order[k]
+        out.push(NodeExplain {
+            id: node_list[idx].id,
+            kind: node_list[idx].kind.clone(),
+            name: node_list[idx].name.clone(),
+            inputs: input_labels[idx].clone(),
+        })
+    }
+    out
+}
+
+priv fn collect_refs(
+    node: std.json.DocNode,
+    mut seen_ids: Set<str>,
+    mut issues: Vec<ValidationIssue>,
+) {
+    match node.kind() {
+        .Object => {
+            if node.get("$$ref") is .Some(r) {
+                let ref_str = r.as_str() ?? ""
+                if node.len() != 1 || !seen_ids.contains(ref_str) {
+                    issues.push(ValidationIssue {
+                        level: "error",
+                        code: "dangling_ref",
+                        message: "$$ref '$ref_str' has no earlier target",
+                        fix: "file is damaged",
+                    })
+                }
+                return
+            }
+            if node.get("$$id") is .Some(id_node) {
+                let id_str = id_node.as_str() ?? ""
+                if !seen_ids.insert(move id_str) {
+                    issues.push(ValidationIssue {
+                        level: "error",
+                        code: "duplicate_id",
+                        message: "duplicate $$id",
+                        fix: "file is damaged",
+                    })
+                }
+            }
+            let it = node.fields()
+            while it.next(node) is .Some(f) {
+                collect_refs(f.value, mut seen_ids, mut issues)
+            }
+        },
+        .Array => {
+            let it = node.elems()
+            while it.next(node) is .Some(el) {
+                collect_refs(el, mut seen_ids, mut issues)
+            }
+        },
+        _ => (),
+    }
+}
+
+priv fn is_valid_port_type(t: str) -> bool {
+    t == "PrimaryIn"
+        || t == "PrimaryIn, Required"
+        || t == "In"
+        || t == "In, Required"
+        || t == "PrimaryOut"
+        || t == "Out"
+}
+
+priv fn is_valid_node_size(s: str) -> bool {
+    s == "Standard" || s == "Small" || s == "Compact"
+}
+
+priv fn is_valid_render_intent(s: str) -> bool {
+    s == "Heightfield" || s == "Mask" || s == "Color"
+}
+
+priv fn is_valid_export_format(s: str) -> bool {
+    s == "GaeaRaw"
+        || s == "HalfRaw"
+        || s == "HalfRaw16"
+        || s == "UshortRaw"
+        || s == "UshortRaw16"
+        || s == "FloatRaw"
+        || s == "FloatRaw32"
+        || s == "JPEG"
+        || s == "PNG8"
+        || s == "PNG16"
+        || s == "PNG64"
+        || s == "TIFF8"
+        || s == "TIFF16"
+        || s == "TIFF32"
+        || s == "EXR"
+}
+
+priv fn has_bad_filename_char(s: str) -> bool {
+    let trimmed = s.trim()
+    if trimmed.is_empty() {
+        return true
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 60 || b == 62 || b == 58 || b == 34 || b == 47 || b == 92 || b == 124 || b == 63 || b == 42 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn detect_cycle(nodes_count: u64, is_loop: [bool], adj: [Vec<u64>]) -> bool {
+    // 0 = unvisited, 1 = visiting, 2 = visited
+    let state: Vec<u8> = Vec.filled<u8>(nodes_count, 0)
+    let stack_node: Vec<u64> = []
+    let stack_edge: Vec<u64> = []
+    for start in 0..nodes_count {
+        if state[start] != 0 || is_loop[start] {
+            continue
+        }
+        state[start] = 1
+        stack_node.push(start)
+        stack_edge.push(0)
+        while !stack_node.is_empty() {
+            let top_idx = stack_node.len() - 1
+            let u = stack_node[top_idx]
+            let ei = stack_edge[top_idx]
+            if ei < adj[u].len() {
+                stack_edge[top_idx] = ei + 1
+                let v = adj[u][ei]
+                if is_loop[v] {
+                    continue
+                }
+                if state[v] == 1 {
+                    return true
+                }
+                if state[v] == 0 {
+                    state[v] = 1
+                    stack_node.push(v)
+                    stack_edge.push(0)
+                }
+            } else {
+                state[u] = 2
+                let _ = stack_node.pop() catch { NotFound => 0 }
+                let _ = stack_edge.pop() catch { NotFound => 0 }
+            }
+        }
+    }
+    false
+}
+
+pub fn validate_doc(doc: view std.json.Doc) -> ValidationReport {
+    let issues: Vec<ValidationIssue> = []
+    let root = doc.root()
+    if !root.is_object() {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "Top level is not a JSON object",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+
+    // 1. $id / $ref integrity
+    let seen_ids: Set<str> = Set.new()
+    collect_refs(root, mut seen_ids, mut issues)
+
+    // 2. Structure: Assets[0].Terrain.Nodes
+    let .Some(assets) = root.get("Assets") else {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "The document has no Assets[0].Terrain.Nodes",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+    let .Some(vals) = assets.get("$$values") else {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "The document has no Assets[0].Terrain.Nodes",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+    let .Some(part) = vals.at(0) else {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "The document has no Assets[0].Terrain.Nodes",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+    let .Some(terrain_obj) = part.get("Terrain") else {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "The document has no Assets[0].Terrain",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+    let .Some(nodes_obj) = terrain_obj.get("Nodes") else {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "bad_terrain",
+            message: "The document has no Assets[0].Terrain.Nodes",
+            fix: "not a terrain",
+        })
+        return ValidationReport { errors: 1, warnings: 0, issues: move issues }
+    }
+
+    // 3. Collect nodes & check node-level invariants
+    let (node_list, wires) = collect_wires_and_nodes(nodes_obj)
+    let id_to_idx: Map<i64, u64> = Map.new()
+    for i in 0..node_list.len() {
+        id_to_idx.insert(node_list[i].id, i)
+    }
+
+    let seen_export_names: Map<str, str> = Map.new()
+    let live_exports: u64 = 0
+    let schema_doc_res = try std.json.Doc.parse(G3_NODE_SCHEMA_JSON)
+
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(field) {
+        let key = field.key_str()
+        if key.starts_with("$") {
+            continue
+        }
+        let node = field.value
+        let id_opt: Option<i64> = match node.get("Id") {
+            .Some(v) => v.as_i64(),
+            .None => Option.None,
+        }
+        let .Some(nid) = id_opt else {
+            issues.push(ValidationIssue {
+                level: "error",
+                code: "bad_node_id",
+                message: "node $key: missing integer Id",
+                fix: "internal error",
+            })
+            continue
+        }
+        if "$nid" != key {
+            issues.push(ValidationIssue {
+                level: "error",
+                code: "bad_node_id",
+                message: "node $key: the key and the node's Id differ",
+                fix: "internal error",
+            })
+            continue
+        }
+        let node_ref_id = match node.get("$$id") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let raw_type = match node.get("$$type") {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let kind = node_kind_from_type(raw_type)
+        let nname = match node.get("Name") {
+            .Some(v) => v.as_str() ?? kind.clone(),
+            .None => kind.clone(),
+        }
+        let label = "$nname ($key)"
+
+        if !raw_type.starts_with("QuadSpinner.Gaea.") || !raw_type.ends_with(", Gaea.Nodes") {
+            issues.push(ValidationIssue {
+                level: "error",
+                code: "bad_type",
+                message: "$label: $$type '$raw_type' is not a Gaea node type",
+                fix: "use a template",
+            })
+        }
+        if node.get("Name").is_none() {
+            issues.push(ValidationIssue { level: "error", code: "missing_key", message: "$label: no 'Name'", fix: "internal error" })
+        }
+        if node.get("Position").is_none() {
+            issues.push(ValidationIssue { level: "error", code: "missing_key", message: "$label: no 'Position'", fix: "internal error" })
+        }
+        if node.get("Ports").is_none() {
+            issues.push(ValidationIssue { level: "error", code: "missing_key", message: "$label: no 'Ports'", fix: "internal error" })
+        }
+        if node.get("Modifiers").is_none() {
+            issues.push(ValidationIssue { level: "error", code: "missing_key", message: "$label: no 'Modifiers'", fix: "internal error" })
+        }
+        if node.get("NodeSize") is .Some(ns) {
+            let sv = ns.as_str() ?? ""
+            if !is_valid_node_size(sv) {
+                issues.push(ValidationIssue { level: "error", code: "bad_node_size", message: "$label: NodeSize '$sv'", fix: "use Standard|Small|Compact" })
+            }
+        }
+        if node.get("RenderIntentOverride") is .Some(ri) {
+            let rv = ri.as_str() ?? ""
+            if !is_valid_render_intent(rv) {
+                issues.push(ValidationIssue { level: "error", code: "bad_intent", message: "$label: RenderIntentOverride '$rv'", fix: "" })
+            }
+        }
+        if schema_doc_res is .Ok(sdoc) {
+            if sdoc.root().get("nodes") is .Some(snodes) {
+                validate_node_params_schema(snodes, node, kind, label, mut issues)
+            }
+        }
+
+        // Ports checks
+        let port_names: Set<str> = Set.new()
+        let has_out = false
+        let exported_ports: u64 = 0
+        if node.get("Ports") is .Some(p_obj) {
+            if p_obj.get("$$values") is .Some(p_arr) {
+                let pe = p_arr.elems()
+                while pe.next(p_arr) is .Some(port) {
+                    let pname = match port.get("Name") {
+                        .Some(v) => v.as_str() ?? "",
+                        .None => "",
+                    }
+                    let ptype = match port.get("Type") {
+                        .Some(v) => v.as_str() ?? "",
+                        .None => "",
+                    }
+                    if ptype.contains("Out") {
+                        has_out = true
+                        let is_exp = match port.get("IsExporting") {
+                            .Some(v) => v.as_bool() ?? false,
+                            .None => false,
+                        }
+                        if is_exp {
+                            exported_ports += 1
+                        }
+                    }
+                    // Parent check
+                    match port.get("Parent") {
+                        .None => {
+                            issues.push(ValidationIssue { level: "warning", code: "no_parent", message: "$label.$pname: the port has no Parent", fix: "" })
+                        },
+                        .Some(par) => {
+                            if par.is_null() {
+                                issues.push(ValidationIssue { level: "warning", code: "no_parent", message: "$label.$pname: the port has no Parent", fix: "" })
+                            } else {
+                                let par_ref = match par.get("$$ref") {
+                                    .Some(v) => v.as_str() ?? "",
+                                    .None => "",
+                                }
+                                if par_ref != node_ref_id {
+                                    issues.push(ValidationIssue { level: "error", code: "bad_parent", message: "$label.$pname: Parent ref '$par_ref' != '$node_ref_id'", fix: "internal error" })
+                                }
+                            }
+                        },
+                    }
+                    if !is_valid_port_type(ptype) {
+                        issues.push(ValidationIssue { level: "error", code: "bad_port_type", message: "$label.$pname: port type '$ptype'", fix: "use a template" })
+                    }
+                    if !port_names.insert(pname.clone()) {
+                        let lvl = if kind == "Mixer" { "error" } else { "warning" }
+                        issues.push(ValidationIssue { level: lvl, code: "duplicate_port", message: "$label: two ports named '$pname'", fix: "" })
+                    }
+                    // Record connection check
+                    if port.get("Record") is .Some(rec) {
+                        if !ptype.contains("In") {
+                            issues.push(ValidationIssue { level: "error", code: "record_on_output", message: "$label.$pname: connection on output port", fix: "internal error" })
+                        }
+                        let to_id = match rec.get("To") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+                        let to_port = match rec.get("ToPort") { .Some(v) => v.as_str() ?? "", .None => "" }
+                        if to_id != nid || to_port != pname {
+                            issues.push(ValidationIssue { level: "error", code: "bad_record", message: "$label.$pname: record names another target", fix: "reconnect the port" })
+                        }
+                        let from_id = match rec.get("From") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+                        let from_port = match rec.get("FromPort") { .Some(v) => v.as_str() ?? "", .None => "" }
+                        match id_to_idx.lookup(from_id) {
+                            .None => {
+                                issues.push(ValidationIssue { level: "error", code: "dangling_record", message: "$label.$pname: source node $from_id is missing", fix: "disconnect" })
+                            },
+                            .Some(src_idx) => {
+                                let found_out = for pi in 0..node_list[src_idx].ports.len() {
+                                    let sp = node_list[src_idx].ports[pi]
+                                    if sp.name == from_port && sp.kind.contains("Out") {
+                                        break true
+                                    }
+                                } else {
+                                    false
+                                }
+                                if !found_out {
+                                    issues.push(ValidationIssue { level: "error", code: "bad_record", message: "$label.$pname: missing output port '$from_port' on source $from_id", fix: "reconnect the port" })
+                                }
+                            },
+                        }
+                        let is_valid = match rec.get("IsValid") { .Some(v) => v.as_bool() ?? false, .None => false }
+                        if !is_valid {
+                            issues.push(ValidationIssue { level: "warning", code: "invalid_record", message: "$label.$pname: connection marked invalid", fix: "" })
+                        }
+                    } else if ptype.contains("Required") {
+                        issues.push(ValidationIssue { level: "warning", code: "required_input", message: "$label: required input $pname is not connected", fix: "connect a source to it" })
+                    }
+                }
+            }
+        }
+        if !has_out {
+            issues.push(ValidationIssue { level: "warning", code: "no_output", message: "$label: the node has no output port", fix: "" })
+        }
+
+        // Modifiers parent check
+        if node.get("Modifiers") is .Some(m_obj) {
+            if m_obj.get("$$values") is .Some(m_arr) {
+                let me = m_arr.elems()
+                while me.next(m_arr) is .Some(mod_node) {
+                    let par_ref = match mod_node.get("Parent") {
+                        .Some(par) => match par.get("$$ref") { .Some(v) => v.as_str() ?? "", .None => "" },
+                        .None => "",
+                    }
+                    if par_ref != node_ref_id {
+                        issues.push(ValidationIssue { level: "error", code: "bad_parent", message: "$label: modifier Parent != node", fix: "internal error" })
+                    }
+                }
+            }
+        }
+
+        // Export check
+        if node.get("SaveDefinition") is .Some(save) {
+            if save.is_object() {
+                let snode = match save.get("Node") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+                if snode != nid {
+                    issues.push(ValidationIssue { level: "error", code: "bad_export", message: "$label: SaveDefinition.Node is $snode", fix: "mark it again" })
+                }
+                let sfmt = match save.get("Format") { .Some(v) => v.as_str() ?? "", .None => "" }
+                if !is_valid_export_format(sfmt) {
+                    issues.push(ValidationIssue { level: "error", code: "bad_format", message: "$label: export format '$sfmt'", fix: "use a supported format" })
+                }
+                let sfile = match save.get("Filename") { .Some(v) => v.as_str() ?? "", .None => "" }
+                if has_bad_filename_char(sfile) {
+                    issues.push(ValidationIssue { level: "error", code: "bad_export_name", message: "$label: export file name '$sfile'", fix: "use letters, digits, - and _" })
+                }
+                let senabled = match save.get("IsEnabled") { .Some(v) => v.as_bool() ?? false, .None => false }
+                if senabled {
+                    if exported_ports == 0 {
+                        issues.push(ValidationIssue { level: "warning", code: "export_no_port", message: "$label: marked for export but no output port is exported", fix: "" })
+                    } else {
+                        live_exports += 1
+                        if seen_export_names.contains(sfile) {
+                            issues.push(ValidationIssue { level: "error", code: "duplicate_export", message: "$label: duplicate export name '$sfile'", fix: "rename one" })
+                        } else {
+                            seen_export_names.insert(move sfile, label.clone())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if live_exports == 0 {
+        issues.push(ValidationIssue {
+            level: "warning",
+            code: "no_export",
+            message: "No node is marked for export: a build writes no files",
+            fix: "mark a node",
+        })
+    }
+
+    // 4. Cycle detection (excluding LoopBegin / LoopEnd)
+    let is_loop: Vec<bool> = Vec.with_capacity<bool>(node_list.len())
+    let adj: Vec<Vec<u64>> = Vec.with_capacity<Vec<u64>>(node_list.len())
+    for i in 0..node_list.len() {
+        let k = node_list[i].kind
+        is_loop.push(k == "LoopBegin" || k == "LoopEnd")
+        adj.push([])
+    }
+    for i in 0..wires.len() {
+        if id_to_idx.lookup(wires[i].from) is .Some(u) {
+            if id_to_idx.lookup(wires[i].to) is .Some(v) {
+                adj[u].push(v)
+            }
+        }
+    }
+    if detect_cycle(node_list.len(), is_loop, adj) {
+        issues.push(ValidationIssue {
+            level: "error",
+            code: "cycle",
+            message: "The graph has a loop",
+            fix: "disconnect one wire",
+        })
+    }
+
+    // 5. Dangling group children & automation bindings
+    if terrain_obj.get("Groups") is .Some(g_obj) {
+        let git = g_obj.fields()
+        while git.next(g_obj) is .Some(gf) {
+            if gf.key_str().starts_with("$") { continue }
+            if gf.value.get("Children") is .Some(ch) {
+                if ch.get("$$values") is .Some(arr) {
+                    let ce = arr.elems()
+                    while ce.next(arr) is .Some(cid) {
+                        if cid.as_i64() is .Some(v) {
+                            if !id_to_idx.contains(v) {
+                                issues.push(ValidationIssue { level: "warning", code: "dangling_group", message: "Group lists missing node $v", fix: "" })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if part.get("Automation") is .Some(auto) {
+        let var_names: Set<str> = Set.new()
+        if auto.get("Variables") is .Some(v_obj) {
+            let vit = v_obj.fields()
+            while vit.next(v_obj) is .Some(vf) {
+                let vk = vf.key_str()
+                if !vk.starts_with("$") {
+                    let _ = var_names.insert(move vk)
+                }
+            }
+        }
+        if auto.get("Bindings") is .Some(b_obj) {
+            if b_obj.get("$$values") is .Some(b_arr) {
+                let be = b_arr.elems()
+                while be.next(b_arr) is .Some(bn) {
+                    let bnode = match bn.get("Node") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+                    let bvar = match bn.get("Variable") { .Some(v) => v.as_str() ?? "", .None => "" }
+                    if !id_to_idx.contains(bnode) {
+                        issues.push(ValidationIssue { level: "error", code: "dangling_binding", message: "Binding names missing node $bnode", fix: "unbind it" })
+                    } else if !var_names.contains(bvar) {
+                        issues.push(ValidationIssue { level: "error", code: "dangling_binding", message: "Binding names missing variable '$bvar'", fix: "unbind it" })
+                    }
+                }
+            }
+        }
+    }
+
+    let err_count: u64 = 0
+    let warn_count: u64 = 0
+    for i in 0..issues.len() {
+        if issues[i].level == "error" {
+            err_count += 1
+        } else {
+            warn_count += 1
+        }
+    }
+    ValidationReport { errors: err_count, warnings: warn_count, issues: move issues }
+}

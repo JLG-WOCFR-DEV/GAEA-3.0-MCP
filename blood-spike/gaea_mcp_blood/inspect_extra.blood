@@ -1,0 +1,274 @@
+namespace gaea_mcp_blood
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct NodeHit {
+    pub id: i64
+    pub kind: str
+    pub name: str
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct DiffResult {
+    pub from_file: str
+    pub to_file: str
+    pub changes: Vec<str>
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct BakeNodeInfo {
+    pub id: i64
+    pub name: str
+    pub kind: str
+    pub state_override: Option<str> = .None
+    pub override_resolution: Option<i64> = .None
+    pub is_locked: bool = false
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct BakeStateResult {
+    pub file: str
+    pub gaea_major: u64
+    pub resolution: i64
+    pub bake_resolution: Option<i64> = .None
+    pub preview_resolution: Option<i64> = .None
+    pub hd_resolution: Option<i64> = .None
+    pub preserve_tiled_cache: Option<bool> = .None
+    pub persist_on_save: Option<bool> = .None
+    pub baked_nodes: Vec<BakeNodeInfo>
+    pub overridden_nodes: Vec<BakeNodeInfo>
+    pub swarm_note: str
+}
+
+pub fn norm_key(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else if (b >= 97 && b <= 122) || (b >= 48 && b <= 57) {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn find_nodes_doc(doc: view std.json.Doc, search: str) -> Vec<NodeHit> fails { TerrainError } {
+    let ordered = explain_doc(doc)?
+    let key = norm_key(search)
+    let out: Vec<NodeHit> = []
+    for i in 0..ordered.len() {
+        let n = ordered[i]
+        if key.is_empty() || norm_key(n.kind).contains(key) || norm_key(n.name).contains(key) {
+            out.push(NodeHit { id: n.id, kind: n.kind.clone(), name: n.name.clone() })
+        }
+    }
+    out
+}
+
+pub fn trace_nodes_doc(doc: view std.json.Doc, target_ref: str, up: bool) -> Vec<NodeHit> fails { TerrainError } {
+    let root = doc.root()
+    let .Some(assets) = root.get("Assets") else { fail TerrainError { code: "bad_terrain", message: "Missing Assets" } }
+    let .Some(vals) = assets.get("$$values") else { fail TerrainError { code: "bad_terrain", message: "Missing Assets.$$values" } }
+    let .Some(part) = vals.at(0) else { fail TerrainError { code: "bad_terrain", message: "Empty Assets" } }
+    let .Some(terrain_obj) = part.get("Terrain") else { fail TerrainError { code: "bad_terrain", message: "Missing Terrain" } }
+    let .Some(nodes_obj) = terrain_obj.get("Nodes") else { fail TerrainError { code: "bad_terrain", message: "Missing Nodes" } }
+
+    let ordered = explain_doc(doc)?
+    let by_id: Map<i64, u64> = Map.new()
+    for i in 0..ordered.len() { by_id.insert(ordered[i].id, i) }
+
+    // Resolve target_ref by numeric ID or unique name
+    let parsed_id: Option<i64> = try std.num.parse_i64(target_ref.trim())
+    let start_id: Option<i64> = match parsed_id {
+        .Some(nid) => if by_id.contains(nid) { .Some(nid) } else { .None },
+        .None => {
+            let nk = norm_key(target_ref)
+            let found: Option<i64> = .None
+            for i in 0..ordered.len() {
+                if norm_key(ordered[i].name) == nk || norm_key(ordered[i].kind) == nk {
+                    found = .Some(ordered[i].id)
+                    break
+                }
+            }
+            found
+        },
+    }
+    let .Some(sid) = start_id else {
+        fail TerrainError { code: "unknown_node", message: "No node matching '$target_ref'" }
+    }
+
+    // Build adjacency list from wires
+    let adj: Map<i64, Vec<i64>> = Map.new()
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(f) {
+        if f.key_str().starts_with("$") { continue }
+        let n = f.value
+        let nid = match n.get("Id") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+        if n.get("Ports") is .Some(po) {
+            if po.get("$$values") is .Some(pa) {
+                let pe = pa.elems()
+                while pe.next(pa) is .Some(p) {
+                    if p.get("Record") is .Some(rec) {
+                        let from_id = match rec.get("From") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+                        let src = if up { nid } else { from_id }
+                        let dst = if up { from_id } else { nid }
+                        let list = adj.lookup(src) ?? []
+                        list.push(dst)
+                        adj.insert(src, move list)
+                    }
+                }
+            }
+        }
+    }
+
+    // BFS nearest first
+    let visited: Set<i64> = Set.new()
+    let _ = visited.insert(sid)
+    let queue: Vec<i64> = [sid]
+    let out: Vec<NodeHit> = []
+    let head: u64 = 0
+    while head < queue.len() {
+        let cur = queue[head]
+        head += 1
+        if adj.lookup(cur) is .Some(nbrs) {
+            for j in 0..nbrs.len() {
+                let nxt = nbrs[j]
+                if visited.insert(nxt) {
+                    queue.push(nxt)
+                    if by_id.lookup(nxt) is .Some(idx) {
+                        out.push(NodeHit {
+                            id: ordered[idx].id,
+                            kind: ordered[idx].kind.clone(),
+                            name: ordered[idx].name.clone(),
+                        })
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn diff_docs(file_a: str, doc_a: view std.json.Doc, file_b: str, doc_b: view std.json.Doc) -> DiffResult fails { TerrainError } {
+    let sa = summarize_doc(doc_a)?
+    let sb = summarize_doc(doc_b)?
+    let ea = explain_doc(doc_a)?
+    let eb = explain_doc(doc_b)?
+
+    let map_a: Map<i64, u64> = Map.new()
+    let map_b: Map<i64, u64> = Map.new()
+    for i in 0..ea.len() { map_a.insert(ea[i].id, i) }
+    for i in 0..eb.len() { map_b.insert(eb[i].id, i) }
+
+    let changes: Vec<str> = []
+    for i in 0..eb.len() {
+        if !map_a.contains(eb[i].id) {
+            changes.push("+ node ${eb[i].id} ${eb[i].kind} \"${eb[i].name}\"")
+        }
+    }
+    for i in 0..ea.len() {
+        if !map_b.contains(ea[i].id) {
+            changes.push("- node ${ea[i].id} ${ea[i].kind} \"${ea[i].name}\"")
+        }
+    }
+    for i in 0..ea.len() {
+        if map_b.lookup(ea[i].id) is .Some(bi) {
+            let a = ea[i]
+            let b = eb[bi]
+            if a.kind != b.kind {
+                changes.push("~ node ${a.id}: type ${a.kind} -> ${b.kind}")
+            }
+            if a.name != b.name {
+                changes.push("~ node ${a.id}: name '${a.name}' -> '${b.name}'")
+            }
+            if a.inputs != b.inputs {
+                changes.push("~ node ${a.id} ${b.kind}: inputs changed")
+            }
+        }
+    }
+    if sa.resolution != sb.resolution {
+        changes.push("~ resolution ${sa.resolution} -> ${sb.resolution}")
+    }
+    DiffResult { from_file: file_a.clone(), to_file: file_b.clone(), changes: move changes }
+}
+
+pub fn bake_state_doc(file_label: str, doc: view std.json.Doc) -> BakeStateResult fails { TerrainError } {
+    let root = doc.root()
+    let .Some(assets) = root.get("Assets") else { fail TerrainError { code: "bad_terrain", message: "Missing Assets" } }
+    let .Some(vals) = assets.get("$$values") else { fail TerrainError { code: "bad_terrain", message: "Missing Assets.$$values" } }
+    let .Some(part) = vals.at(0) else { fail TerrainError { code: "bad_terrain", message: "Empty Assets" } }
+    let .Some(terrain_obj) = part.get("Terrain") else { fail TerrainError { code: "bad_terrain", message: "Missing Terrain" } }
+    let .Some(nodes_obj) = terrain_obj.get("Nodes") else { fail TerrainError { code: "bad_terrain", message: "Missing Nodes" } }
+
+    let gaea_major: u64 = 2
+    let res: i64 = 0
+    let bake_res: Option<i64> = .None
+    let preserve_tiled: Option<bool> = .None
+    let persist_save: Option<bool> = .None
+
+    if part.get("BuildDefinition") is .Some(bd) {
+        if bd.get("Sizing") is .Some(sizing) {
+            gaea_major = 3
+            if sizing.get("Resolution") is .Some(v) { res = v.as_i64() ?? 0 }
+            if sizing.get("BakeResolution") is .Some(v) { bake_res = v.as_i64() }
+        } else {
+            if bd.get("Resolution") is .Some(v) { res = v.as_i64() ?? 0 }
+            if bd.get("BakeResolution") is .Some(v) { bake_res = v.as_i64() }
+        }
+        if bd.get("Runtime") is .Some(rt) {
+            if rt.get("PreserveTiledCache") is .Some(v) { preserve_tiled = v.as_bool() }
+            if rt.get("PersistOnSave") is .Some(v) { persist_save = v.as_bool() }
+        }
+    }
+
+    let preview_res: Option<i64> = .None
+    let hd_res: Option<i64> = .None
+    if part.get("State") is .Some(st) {
+        if bake_res.is_none() {
+            if st.get("BakeResolution") is .Some(v) { bake_res = v.as_i64() }
+        }
+        if st.get("PreviewResolution") is .Some(v) { preview_res = v.as_i64() }
+        if st.get("HDResolution") is .Some(v) { hd_res = v.as_i64() }
+    }
+
+    let baked: Vec<BakeNodeInfo> = []
+    let overridden: Vec<BakeNodeInfo> = []
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(f) {
+        if f.key_str().starts_with("$") { continue }
+        let n = f.value
+        let id = match n.get("Id") { .Some(v) => v.as_i64() ?? -1, .None => -1 }
+        let raw_t = match n.get("$$type") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let head = match try raw_t.find(",") { .Ok(ix) => raw_t[0..ix].clone(), .Err(_) => raw_t.clone() }
+        let parts = head.split(".")
+        let kind = if parts.is_empty() { head } else { parts[parts.len() - 1].clone() }
+        let name = match n.get("Name") { .Some(v) => v.as_str() ?? kind.clone(), .None => kind.clone() }
+        let sov: Option<str> = match n.get("StateOverride") { .Some(v) => v.as_str(), .None => .None }
+        let rov: Option<i64> = match n.get("OverrideResolution") { .Some(v) => v.as_i64(), .None => .None }
+        let locked = match n.get("IsLocked") { .Some(v) => v.as_bool() ?? false, .None => false }
+
+        if sov == .Some("Baked") {
+            baked.push(BakeNodeInfo {
+                id: id, name: move name, kind: move kind, state_override: move sov, override_resolution: rov, is_locked: locked,
+            })
+        } else if sov == .Some("Bypassed") || rov.is_some() || locked {
+            overridden.push(BakeNodeInfo {
+                id: id, name: move name, kind: move kind, state_override: move sov, override_resolution: rov, is_locked: locked,
+            })
+        }
+    }
+
+    BakeStateResult {
+        file: file_label.clone(),
+        gaea_major: gaea_major,
+        resolution: res,
+        bake_resolution: bake_res,
+        preview_resolution: preview_res,
+        hd_resolution: hd_res,
+        preserve_tiled_cache: preserve_tiled,
+        persist_on_save: persist_save,
+        baked_nodes: move baked,
+        overridden_nodes: move overridden,
+        swarm_note: "Swarm 3.0.0.3000 runs headless builds with --IgnoreCache and does not write bake cache data to disk; node baking must be performed inside the Gaea GUI.",
+    }
+}

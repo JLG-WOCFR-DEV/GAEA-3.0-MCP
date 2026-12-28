@@ -1,0 +1,20 @@
+Package {
+    name: "gaea_mcp_blood"
+    version: "0.1.0"
+    entry: "gaea_mcp_blood.main"
+    deps: [
+        Dep { name: "mcp", source: .Blood },
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] },
+        Dep { name: "toml", source: .Blood },
+        Dep { name: "zip", source: .Blood },
+        Dep { name: "image", source: .Blood },
+    ]
+    ffi: Ffi {
+        symbols: ["gaea_win32_*"]
+        windows: Link {
+            c_sources: ["win32/gaea_win32.c"]
+            c_flags: ["-std=c11", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
+            libs: ["kernel32", "user32", "shell32", "ole32", "advapi32", "version"]
+        }
+    }
+}

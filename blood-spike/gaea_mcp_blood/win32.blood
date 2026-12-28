@@ -1,0 +1,135 @@
+namespace gaea_mcp_blood
+
+pub extern service GaeaWin32 {
+    @target(os = "windows")
+    fn documents_dir(mut out: [u8]) -> i64 = "gaea_win32_documents_dir"
+
+    @target(os = "windows")
+    fn exe_version(path: [u8], mut out: [u8]) -> i64 = "gaea_win32_exe_version"
+
+    @target(os = "windows")
+    fn registry_gaea_folders(mut out: [u8]) -> i64 = "gaea_win32_registry_gaea_folders"
+
+    @target(os = "windows")
+    fn set_keep_awake(enabled: u32) -> u32 = "gaea_win32_set_keep_awake"
+
+    @target(os = "windows")
+    fn awake_time_us() -> u64 = "gaea_win32_awake_time_us"
+
+    @target(os = "windows")
+    fn count_processes_by_name(name: [u8]) -> u32 = "gaea_win32_count_processes_by_name"
+
+    @target(os = "windows")
+    fn kill_process_tree(root_pid: u32) -> u32 = "gaea_win32_kill_process_tree"
+
+    @target(os = "windows")
+    fn gaea_window_titles(mut out: [u8]) -> i64 = "gaea_win32_gaea_window_titles"
+
+    @target(os = "windows")
+    fn shell_open(path: [u8]) -> u32 = "gaea_win32_shell_open"
+}
+
+pub fn win32_documents_dir() -> Option<str> needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return .None
+    }
+    let buf = Vec.filled<u8>(4096, 0)
+    let n = GaeaWin32.documents_dir(mut buf)
+    if n <= 0 {
+        return .None
+    }
+    match try std.text.from_utf8_slice(buf.slice(0, n.to_u64())) {
+        .Ok(s) => .Some(move s),
+        .Err(_) => .None,
+    }
+}
+
+pub fn win32_exe_version(path: str) -> str needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return ""
+    }
+    let buf = Vec.filled<u8>(128, 0)
+    let n = GaeaWin32.exe_version(std.bytes.of_str(path), mut buf)
+    if n <= 0 {
+        return ""
+    }
+    std.text.from_utf8_slice(buf.slice(0, n.to_u64())) ?? ""
+}
+
+pub fn win32_registry_gaea_folders() -> Vec<str> needs { GaeaWin32 } {
+    let out: Vec<str> = []
+    if std.os.target_os() != 2u8 {
+        return out
+    }
+    let buf = Vec.filled<u8>(16384, 0)
+    let n = GaeaWin32.registry_gaea_folders(mut buf)
+    if n <= 0 {
+        return out
+    }
+    let text = std.text.from_utf8_slice(buf.slice(0, n.to_u64())) ?? ""
+    let lines = text.lines()
+    let seen: Set<str> = Set.new()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if !line.is_empty() && seen.insert(line.clone()) {
+            out.push(move line)
+        }
+    }
+    out
+}
+
+pub fn win32_set_keep_awake(enabled: bool) -> bool needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return false
+    }
+    GaeaWin32.set_keep_awake(if enabled { 1u32 } else { 0u32 }) != 0u32
+}
+
+pub fn win32_awake_time_s() -> f64 needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return std.perf.now_ns().to_f64() / 1000000000.0
+    }
+    GaeaWin32.awake_time_us().to_f64() / 1000000.0
+}
+
+pub fn win32_count_processes(exe_name: str) -> u32 needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return 0u32
+    }
+    GaeaWin32.count_processes_by_name(std.bytes.of_str(exe_name))
+}
+
+pub fn win32_kill_process_tree(pid: u32) -> u32 needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return 0u32
+    }
+    GaeaWin32.kill_process_tree(pid)
+}
+
+pub fn win32_gaea_window_titles() -> Vec<str> needs { GaeaWin32 } {
+    let out: Vec<str> = []
+    if std.os.target_os() != 2u8 {
+        return out
+    }
+    let buf = Vec.filled<u8>(16384, 0)
+    let n = GaeaWin32.gaea_window_titles(mut buf)
+    if n <= 0 {
+        return out
+    }
+    let text = std.text.from_utf8_slice(buf.slice(0, n.to_u64())) ?? ""
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if !line.is_empty() {
+            out.push(move line)
+        }
+    }
+    out
+}
+
+pub fn win32_shell_open(path: str) -> bool needs { GaeaWin32 } {
+    if std.os.target_os() != 2u8 {
+        return false
+    }
+    GaeaWin32.shell_open(std.bytes.of_str(path)) != 0u32
+}

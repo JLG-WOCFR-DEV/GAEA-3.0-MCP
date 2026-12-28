@@ -1,0 +1,108 @@
+namespace gaea_mcp_blood
+
+// Embedded Gaea 3 node schema lookup (all 176 Gaea 3 nodes: exact json_type, ports, param ranges & enums).
+
+pub struct SchemaNodeInfo {
+    pub json_type: str
+    pub version: Option<i64>
+    pub ports: Vec<(str, str)>
+}
+
+pub fn lookup_node_schema(kind: str) -> Option<SchemaNodeInfo> {
+    let doc_res = try std.json.Doc.parse(G3_NODE_SCHEMA_JSON)
+    let .Ok(doc) = doc_res else { return .None }
+    let .Some(nodes_obj) = doc.root().get("nodes") else { return .None }
+    let target = norm_key(kind)
+    let it = nodes_obj.fields()
+    while it.next(nodes_obj) is .Some(f) {
+        if norm_key(f.key_str()) == target {
+            let n = f.value
+            let jtype = match n.get("json_type") {
+                .Some(v) => v.as_str() ?? "QuadSpinner.Gaea.Nodes.$kind, Gaea.Nodes",
+                .None => "QuadSpinner.Gaea.Nodes.$kind, Gaea.Nodes",
+            }
+            let ver: Option<i64> = match n.get("version") {
+                .Some(v) => v.as_i64(),
+                .None => .None,
+            }
+            let ports: Vec<(str, str)> = []
+            if n.get("ports") is .Some(parr) {
+                let pe = parr.elems()
+                while pe.next(parr) is .Some(p) {
+                    let pname = match p.at(0) { .Some(v) => v.as_str() ?? "", .None => "" }
+                    let ptype = match p.at(1) { .Some(v) => v.as_str() ?? "In", .None => "In" }
+                    if !pname.is_empty() {
+                        ports.push((move pname, move ptype))
+                    }
+                }
+            }
+            return .Some(SchemaNodeInfo { json_type: move jtype, version: ver, ports: move ports })
+        }
+    }
+    .None
+}
+
+// Validate a node's saved parameters against embedded Gaea 3 schema (slider_range, bad_enum, bad_value).
+pub fn validate_node_params_schema(
+    schema_nodes: std.json.DocNode,
+    node: std.json.DocNode,
+    kind: str,
+    label: str,
+    mut issues: Vec<ValidationIssue>,
+) {
+    let .Some(sn) = schema_nodes.get(kind) else { return }
+    let .Some(params) = sn.get("params") else { return }
+    let it = node.fields()
+    while it.next(node) is .Some(f) {
+        let key = f.key_str()
+        if key == "Id" { break }
+        if key.starts_with("$") { continue }
+        let .Some(spec) = params.get(key) else { continue }
+
+        // Check enum values
+        if spec.get("enum") is .Some(earr) {
+            let val_s = f.value.as_str() ?? ""
+            let valid = if f.value.is_str() {
+                let eit = earr.elems()
+                let ok = false
+                while eit.next(earr) is .Some(ev) {
+                    if (ev.as_str() ?? "") == val_s { ok = true; break }
+                }
+                ok
+            } else {
+                false
+            }
+            if !valid {
+                issues.push(ValidationIssue {
+                    level: "error",
+                    code: "bad_enum",
+                    message: "$label.$key: '$val_s' is not a valid enum value",
+                    fix: "check catalog describe_node",
+                })
+            }
+            continue
+        }
+
+        // Check numeric slider range
+        if spec.get("range") is .Some(rarr) {
+            if rarr.at(0) is .Some(r0) {
+                if rarr.at(1) is .Some(r1) {
+                    if r0.as_f64() is .Some(lo) {
+                        if r1.as_f64() is .Some(hi) {
+                            if f.value.as_f64() is .Some(num) {
+                                if num < lo - 1e-4 || num > hi + 1e-4 {
+                                    issues.push(ValidationIssue {
+                                        level: "warning",
+                                        code: "slider_range",
+                                        message: "$label.$key=$num outside Gaea's slider range ${lo}..${hi}",
+                                        fix: "check the result in Gaea",
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

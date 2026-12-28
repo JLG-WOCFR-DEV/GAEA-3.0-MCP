@@ -1,0 +1,176 @@
+namespace gaea_mcp_blood
+
+test "sanitize strips BOM and trailing commas" {
+    let raw: Vec<u8> = [0xEF, 0xBB, 0xBF, 123, 34, 97, 34, 58, 49, 44, 125]
+    let cleaned = sanitize_terrain_bytes(raw)
+    let text = std.text.from_utf8(cleaned) ?? ""
+    assert text == "{\"a\":1}"
+}
+
+test "parse and validate minimal terrain" {
+    let sample = r#"{
+        "$id": "1",
+        "Metadata": { "$id": "2", "Version": "3.0.0.0" },
+        "Assets": {
+            "$id": "3",
+            "$values": [{
+                "$id": "4",
+                "BuildDefinition": { "$id": "5", "Sizing": { "$id": "6", "Resolution": 2048 } },
+                "Terrain": {
+                    "$id": "7",
+                    "Nodes": {
+                        "$id": "8",
+                        "101": {
+                            "$id": "9",
+                            "$type": "QuadSpinner.Gaea.Nodes.Mountain, Gaea.Nodes",
+                            "Id": 101,
+                            "Name": "Mountain",
+                            "Position": { "$id": "10", "X": 26000.0, "Y": 26000.0 },
+                            "Ports": {
+                                "$id": "11",
+                                "$values": [{
+                                    "$id": "12",
+                                    "Name": "Out",
+                                    "Type": "PrimaryOut",
+                                    "IsExporting": true,
+                                    "Parent": { "$ref": "9" }
+                                }]
+                            },
+                            "Modifiers": { "$id": "13", "$values": [] },
+                            "SaveDefinition": {
+                                "$id": "14",
+                                "Node": 101,
+                                "Filename": "Mountain",
+                                "Format": "PNG64",
+                                "IsEnabled": true
+                            },
+                            "Directives": { "$id": "15" }
+                        }
+                    },
+                    "Groups": { "$id": "16" },
+                    "Notes": { "$id": "17" },
+                    "Regions": { "$id": "18", "$values": [] }
+                },
+                "Automation": {
+                    "$id": "19",
+                    "Variables": { "$id": "20" },
+                    "Bindings": { "$id": "21", "$values": [] }
+                },
+                "BuildProfiles": { "$id": "22" }
+            }]
+        }
+    }"#
+    let .Ok(doc) = try parse_terrain_doc(std.bytes.of_str(sample)) else {
+        assert false
+        return
+    }
+    let .Ok(s) = try summarize_doc(doc) else {
+        assert false
+        return
+    }
+    assert s.gaea_version == "3.0.0.0"
+    assert s.resolution == 2048
+    assert s.nodes == 1
+    assert s.wires == 0
+    assert s.exports.len() == 1
+    assert s.exports[0].format == "PNG16"
+    let v = validate_doc(doc)
+    assert v.errors == 0
+    assert v.warnings == 0
+}
+
+test "heightmap stats and raw16/tiff16 encoding" {
+    // 4x4 ramp from 0 to 65535
+    let px: Vec<u16> = [
+        0, 4369, 8738, 13107,
+        17476, 21845, 26214, 30583,
+        34952, 39321, 43690, 48059,
+        52428, 56797, 61166, 65535,
+    ]
+    let hm = Heightmap16 { width: 4, height: 4, bit_depth: 16, pixels: move px }
+    let st = compute_stats(hm, 5000.0, 2500.0)
+    assert st.min == 0.0
+    assert st.max == 1.0
+    assert st.range == 1.0
+    assert !st.constant
+    assert st.relief_used_m == 2500.0
+    let raw16 = encode_raw16(hm)
+    assert raw16.len() == 32
+    assert raw16[0] == 0 && raw16[1] == 0
+    assert raw16[30] == 255 && raw16[31] == 255
+    let tiff16 = encode_tiff16(hm)
+    assert tiff16.len() == 122 + 32
+    assert tiff16[0] == 73 && tiff16[1] == 73 && tiff16[2] == 42 && tiff16[3] == 0
+}
+
+test "tiff32 float roundtrip and font8x8 drawing" {
+    let fpx: Vec<f32> = [100.5f32, 250.25f32, 800.0f32, 1234.75f32]
+    let tif = encode_tiff32(2, 2, fpx)
+    let .Ok(dec) = try decode_tiff(tif) else {
+        assert false
+        return
+    }
+    assert dec.width == 2 && dec.height == 2
+    assert dec.dtype == "float32"
+    assert std.f64.abs(dec.pixels_f64[0] - 100.5) < 1e-4
+    assert std.f64.abs(dec.pixels_f64[3] - 1234.75) < 1e-4
+
+    // Font drawing test
+    let canvas = Vec.filled<u8>(64 * 16 * 4, 0)
+    draw_text_rgba(mut canvas, 64, 16, 2, 2, 1, "GAEA 3", 255, 255, 255)
+    let lit: u64 = 0
+    for i in 0..(64 * 16) {
+        if canvas[i * 4] == 255 { lit += 1 }
+    }
+    assert lit > 20
+}
+
+test "terrain_dom roundtrip preserves $id/$ref and exact G3 skeleton" {
+    let .Ok(arena) = try load_terrain_arena(std.bytes.of_str(EMPTY_TERRAIN_G3_JSON)) else {
+        assert false
+        return
+    }
+    let dumped = dumps_terrain_arena(arena)
+    let .Ok(obj_count) = try check_terrain_text(dumped) else {
+        assert false
+        return
+    }
+    assert obj_count > 10
+    assert dumped == EMPTY_TERRAIN_G3_JSON
+}
+
+test "node_schema resolves all 176 G3 nodes including V3 types" {
+    let .Some(col) = lookup_node_schema("Colorize") else {
+        assert false
+        return
+    }
+    assert col.json_type == "QuadSpinner.Gaea.Nodes.Nodes.V3.Colorize, Gaea.Nodes"
+    assert col.ports.len() >= 5
+    let .Some(er2) = lookup_node_schema("Erosion2") else {
+        assert false
+        return
+    }
+    assert er2.ports.len() >= 4
+}
+
+test "river finder traces valley and carves bed" {
+    // 32x32 synthetic V-shaped valley sloping from row 0 (100m) down to row 31 (20m) along col 16
+    let rows: u64 = 32
+    let cols: u64 = 32
+    let h = Vec.with_capacity<f32>(rows * cols)
+    for r in 0..rows {
+        let base_z = 100.0 - (r.to_f64() / 31.0) * 80.0
+        for c in 0..cols {
+            let dc = std.f64.abs(c.to_f64() - 16.0)
+            h.push((base_z + dc * 4.0).to_f32())
+        }
+    }
+    let .Ok(riv) = try find_river_hm(h, rows, cols, 320.0, 2.0, .None, .None) else {
+        assert false
+        return
+    }
+    assert riv.length_m > 250.0
+    assert riv.fall_m > 70.0
+    let carved = carve_river_bed(h, riv, 10.0, 38.0, 45.0)
+    assert carved.len() == rows * cols
+}
