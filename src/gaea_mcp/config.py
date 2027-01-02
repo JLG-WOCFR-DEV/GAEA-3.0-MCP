@@ -103,10 +103,15 @@ class Config:
         0.0  # 95% of a build must stay this close to its survey; 0: 0.2% of the relief
     )
     blender_path: str = ""  # blender.exe; empty: the newest one in Program Files
+    use_swarmhost: bool = False  # opt-in: reuse Gaea.SwarmHost.exe warm daemon for non-tiled builds
 
     @property
     def swarm_exe(self) -> Path:
         return self.gaea_path / SWARM_EXE
+
+    @property
+    def swarmhost_exe(self) -> Path:
+        return self.gaea_path / "Gaea.SwarmHost.exe"
 
     @property
     def gaea_exe(self) -> Path:

@@ -1702,3 +1702,101 @@ def test_pr9_review_regressions_facets_canopy_gps_and_file_safety(cfg, tmp_path:
             assert f1["mask_file"] != f2["mask_file"]
 
     asyncio.run(_test_images_safety())
+
+
+def test_swarmhost_opt_in_cancel_and_retry(tmp_path: Path, g3_cfg, monkeypatch) -> None:
+    import os
+    import subprocess
+    import sys
+    import time
+    from dataclasses import replace
+
+    from gaea_mcp.core import swarm, swarmhost
+
+    # 1. Opt-in by default
+    assert g3_cfg.use_swarmhost is False
+    swarmhost.clear_cache()
+
+    # 2. Windows Job Object kill-on-close terminates child when handle is closed
+    if os.name == "nt":
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        job_h = swarmhost._attach_kill_on_close(child)
+        assert job_h is not None
+        swarmhost._close_job_handle(job_h)
+        assert child.wait(timeout=5) is not None
+
+    # 3. Retry with Gaea.Swarm.exe when SwarmHost fails with unconnected optional Height port
+    t_path = tmp_path / "hm.terrain"
+    t_path.write_text(
+        json.dumps(
+            {
+                "Version": "3.0.0.3000",
+                "Assets": {
+                    "$values": [
+                        {
+                            "Terrain": {"Nodes": {}},
+                            "BuildDefinition": {"Sizing": {"Resolution": 512}},
+                        }
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg_on = replace(g3_cfg, use_swarmhost=True)
+    monkeypatch.setattr(
+        swarmhost,
+        "ensure_warm",
+        lambda _cfg: swarmhost.SwarmHostState(True, "warm_spawned", "Primary instance running.", 99999),
+    )
+
+    calls: list[list[str]] = []
+    real_popen = subprocess.Popen
+
+    def fake_popen(cmd, **kwargs):
+        calls.append(list(cmd))
+        bdir = Path(kwargs.get("stdout").name).parent
+        if cmd[0].lower().endswith("gaea.swarmhost.exe"):
+            code = (
+                "import sys; "
+                "print('WARNING! The following Height dependent nodes are not fully connected. "
+                "Build will not proceed.'); sys.exit(1)"
+            )
+        else:
+            code = (
+                f"from pathlib import Path; b = Path({str(bdir)!r}); "
+                "(b / 'height_Out.exr').write_bytes(b'exr'); "
+                "(b / 'report.txt').write_text('Result: Success\\nNode failure events: 0\\n')"
+            )
+        return real_popen([sys.executable, "-c", code], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    mgr = swarm.JobManager(cfg_on)
+    j1 = swarm.Job(id="jsh1", terrain=str(t_path), buildpath=str(tmp_path / "b_retry"), timeout_s=20)
+    mgr.wait(mgr.submit(j1), 20)
+    assert j1.state == "done", j1.message
+    assert len(calls) == 2
+    assert calls[0][0].lower().endswith("gaea.swarmhost.exe")
+    assert calls[1][0].lower().endswith("gaea.swarm.exe")
+
+    # 4. Cancelling a SwarmHost job stops the daemon too
+    stopped = {"called": False}
+    monkeypatch.setattr(swarmhost, "stop_daemon", lambda: stopped.__setitem__("called", True))
+
+    def slow_popen(cmd, **kwargs):
+        return real_popen([sys.executable, "-c", "import time; time.sleep(30)"], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", slow_popen)
+    j2 = swarm.Job(id="jsh2", terrain=str(t_path), buildpath=str(tmp_path / "b_cancel"), timeout_s=20)
+    mgr.submit(j2)
+    deadline = time.time() + 5.0
+    while j2.state != "running" and time.time() < deadline:
+        time.sleep(0.05)
+    mgr.cancel(j2.id)
+    mgr.wait(j2, 10)
+    assert j2.state == "cancelled"
+    assert stopped["called"] is True

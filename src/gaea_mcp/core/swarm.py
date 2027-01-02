@@ -582,6 +582,7 @@ class JobManager:
         g3 = cfg.major >= 3
         cli_resolution = job.resolution
         preserve_tiled_cache = False
+        src_tiled = False
         if g3:
             from .serializer import read_terrain
 
@@ -602,6 +603,17 @@ class JobManager:
         args = swarm_command(
             cfg, terrain, buildpath, cli_resolution, job.seed, vars_file, job.profile, job.region
         )
+        using_swarmhost = False
+        if cfg.use_swarmhost and not (g3 and src_tiled) and not job.region:
+            from . import swarmhost
+
+            sh_state = swarmhost.ensure_warm(cfg)
+            if sh_state.available:
+                args[0] = str(cfg.swarmhost_exe)
+                using_swarmhost = True
+                log.info("swarm job %s: using warm SwarmHost (%s)", job.id, sh_state.mode)
+            else:
+                log.info("swarm job %s: using Gaea.Swarm.exe (%s)", job.id, sh_state.reason)
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
@@ -609,44 +621,66 @@ class JobManager:
         job.started = time.time()
         awake = awake_time()
         job.state = "running"
-        console = None
-        if g3:  # Gaea 3 builds fine with redirected output: keep it in the build folder
-            console = (buildpath / CONSOLE_FILE).open("wb")
-            proc = subprocess.Popen(  # noqa: S603 - list args, no shell
-                args,
-                cwd=cfg.gaea_path,
-                stdin=subprocess.DEVNULL,
-                stdout=console,
-                stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        else:
-            # Gaea 2: no stdin/stdout/stderr arguments on purpose (see the module docstring).
-            proc = subprocess.Popen(  # noqa: S603 - list args, no shell
-                args, cwd=cfg.gaea_path, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup
-            )
-        job.pid = proc.pid
         timed_out = False
-        try:
-            while proc.poll() is None:
-                if job.cancel:
+
+        def _exec(cmd: list[str], via_swarmhost: bool) -> int | None:
+            nonlocal timed_out
+            console = None
+            if g3:  # Gaea 3 builds fine with redirected output: keep it in the build folder
+                console = (buildpath / CONSOLE_FILE).open("wb")
+                proc = subprocess.Popen(  # noqa: S603 - list args, no shell
+                    cmd,
+                    cwd=cfg.gaea_path,
+                    stdin=subprocess.DEVNULL,
+                    stdout=console,
+                    stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            else:
+                # Gaea 2: no stdin/stdout/stderr arguments on purpose (see the module docstring).
+                proc = subprocess.Popen(  # noqa: S603 - list args, no shell
+                    cmd, cwd=cfg.gaea_path, creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup
+                )
+            job.pid = proc.pid
+            try:
+                while proc.poll() is None:
+                    if job.cancel:
+                        kill_tree(proc.pid)
+                        break
+                    if awake_time() - awake > job.timeout_s:
+                        timed_out = True
+                        kill_tree(proc.pid)
+                        break
+                    time.sleep(POLL_S)
+                proc.wait(timeout=10)
+            finally:
+                if proc.poll() is None:
                     kill_tree(proc.pid)
-                    break
-                if awake_time() - awake > job.timeout_s:
-                    timed_out = True
-                    kill_tree(proc.pid)
-                    break
-                time.sleep(POLL_S)
-            proc.wait(timeout=10)
-        finally:
-            if proc.poll() is None:
-                kill_tree(proc.pid)
-            if console is not None:
-                console.close()
+                if via_swarmhost and (job.cancel or timed_out):
+                    from . import swarmhost
+
+                    swarmhost.stop_daemon()
+                    swarmhost.clear_cache()
+                if console is not None:
+                    console.close()
+            return proc.returncode
+
+        rc = _exec(args, using_swarmhost)
+        if using_swarmhost and rc != 0 and not job.cancel and not timed_out and g3:
+            from . import swarmhost
+
+            console_text = _read(buildpath / CONSOLE_FILE).lower()
+            if swarmhost.UNCONNECTED_HEIGHT_MARKER in console_text:
+                log.warning(
+                    "swarm job %s: SwarmHost rejected optional Height port; retrying with Gaea.Swarm.exe",
+                    job.id,
+                )
+                retry_args = [str(cfg.swarm_exe), *args[1:]]
+                rc = _exec(retry_args, False)
         job.finished = time.time()
         slept = job.finished - job.started - (awake_time() - awake)
         job.slept_s = round(slept, 1) if slept > 2 else 0.0  # below: clock corrections
-        job.exit_code = proc.returncode
+        job.exit_code = rc
         job.pid = None
         if g3:
             clean_build_artifacts(buildpath, preserve=preserve_tiled_cache)

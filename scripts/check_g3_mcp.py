@@ -164,6 +164,7 @@ async def run(session: ClientSession) -> None:
     assert "B - A" in text and "volume" not in text and "different scales" in text, text
     await check_mixer(call)
     await check_tiles(call)
+    await check_from_heightmap(call)
     assert used == tools, tools - used
     print(len(used), "MCP tools exercised")
 
@@ -257,6 +258,26 @@ async def check_tiles(call) -> None:
     joined = np.block([[tiles[f"H_Out_y{y}_x{x}"] for x in range(2)] for y in range(2)])
     assert joined.shape == whole.shape and np.abs(joined - whole).max() < 0.001
     print("tiles PASS: identical to the normal build", flush=True)
+
+
+async def check_from_heightmap(call) -> None:
+    """``create from_heightmap`` with default options must build cleanly at 512 px."""
+    with tempfile.TemporaryDirectory(prefix="gaea-mcp-hm-") as hm_tmp:
+        hm_path = Path(hm_tmp) / "input_height.png"
+        ramp = np.tile(np.linspace(0, 60000, 128, dtype=np.uint16), (128, 1))
+        Image.fromarray(ramp).save(hm_path)
+        created = await call(
+            "create", "from_heightmap", image_path=str(hm_path), name="from_hm_check", detail=True
+        )
+        start = await call("build", "start", file=created["file"], resolution=512)
+        job = re.search(r"job (\S+):", start)[1]
+        for _ in range(240):
+            await asyncio.sleep(0.5)
+            status = await call("jobs", "status", job=job, detail=True)
+            if status["state"] not in ("queued", "running"):
+                break
+        assert status["state"] == "done", status
+        print("from_heightmap PASS: built cleanly at 512 px", flush=True)
 
 
 async def main():
