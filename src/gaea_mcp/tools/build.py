@@ -161,6 +161,7 @@ def start_builds(
     region: str | None = None,
     answer: Any = None,
     confirm: bool = False,
+    use_cache: bool = True,
 ) -> str:
     cfg = get_config()
     path, doc = open_terrain(file, cfg)
@@ -289,6 +290,7 @@ def start_builds(
             variables=plan["variables"],
             profile=profile,
             region=region if action == "region" else None,
+            use_cache=use_cache,
             label=plan["label"] or what.strip(" ()"),
             timeout_s=cfg.build_timeout_s,
         )
@@ -578,6 +580,10 @@ def register(mcp: MCPServer) -> None:
         region: Annotated[
             str | None, Field(max_length=60, description="region: its name (the user is asked first)")
         ] = None,
+        use_cache: Annotated[
+            bool,
+            Field(description="reuse verified GUI Cache/Bakes when available (false forces --IgnoreCache)"),
+        ] = True,
         confirm: Annotated[bool, Field(description="8192 px or more, region. " + RISKY)] = False,
         confirmed: Annotated[ElicitationResult[Any], Resolve(confirm_build)] = None,  # type: ignore[assignment]
     ) -> str:
@@ -601,6 +607,7 @@ def register(mcp: MCPServer) -> None:
                 region,
                 confirmed,
                 confirm,
+                use_cache,
             ),  # fmt: skip
         )
 

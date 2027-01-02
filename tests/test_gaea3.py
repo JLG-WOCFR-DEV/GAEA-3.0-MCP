@@ -1702,3 +1702,108 @@ def test_pr9_review_regressions_facets_canopy_gps_and_file_safety(cfg, tmp_path:
             assert f1["mask_file"] != f2["mask_file"]
 
     asyncio.run(_test_images_safety())
+
+
+def test_bake_cache_staleness_and_overrides(tmp_path: Path, g3_cfg, monkeypatch) -> None:
+    import os
+    import sys
+
+    from gaea_mcp.core import bake, swarm
+
+    doc = {
+        "Id": "abc123",
+        "Version": "3.0.0.3000",
+        "Assets": {
+            "$values": [
+                {
+                    "Terrain": {
+                        "Nodes": {
+                            "101": {
+                                "Id": 101,
+                                "Name": "Mountain",
+                                "StateOverride": "Baked",
+                            }
+                        }
+                    },
+                    "BuildDefinition": {"Sizing": {"Resolution": 1024}},
+                }
+            ]
+        },
+    }
+    t_path = tmp_path / "canyon_v001.terrain"
+    t_path.write_text(json.dumps(doc), encoding="utf-8")
+    bdir = tmp_path / "Cache" / "Bakes" / "canyon_v001_abc123"
+    bdir.mkdir(parents=True)
+    bin_f = bdir / "101_Out.bin"
+    meta_f = bdir / "101_Out.meta"
+    bin_f.write_bytes(b"baked-data")
+    meta_f.write_bytes(b"meta")
+
+    # Make bake files newer than the .terrain -> valid_bake_dir returns bdir
+    now = t_path.stat().st_mtime + 10.0
+    os.utime(bin_f, (now, now))
+    os.utime(meta_f, (now, now))
+    assert bake.valid_bake_dir(doc, t_path) == bdir
+
+    # Touch .terrain newer than the bake files -> stale, valid_bake_dir returns None
+    newer = now + 10.0
+    os.utime(t_path, (newer, newer))
+    assert bake.valid_bake_dir(doc, t_path) is None
+
+    # Restore fresh bake mtime and verify Swarm skips bake cache when seed or variables are set
+    os.utime(bin_f, (newer + 5.0, newer + 5.0))
+    os.utime(meta_f, (newer + 5.0, newer + 5.0))
+    assert bake.valid_bake_dir(doc, t_path) == bdir
+
+    seen_ignore: list[bool] = []
+
+    def fake_cmd(
+        cfg,
+        terrain,
+        buildpath,
+        resolution=None,
+        seed=None,
+        vars_file=None,
+        profile=None,
+        region=None,
+        ignore_cache=True,
+    ):
+        seen_ignore.append(ignore_cache)
+        code = (
+            f"from pathlib import Path; b = Path({str(buildpath)!r}); "
+            "(b / 'height_Out.exr').write_bytes(b'exr'); "
+            "(b / 'report.txt').write_text('Result: Success\\nNode failure events: 0\\n')"
+        )
+        return [sys.executable, "-c", code]
+
+    monkeypatch.setattr(swarm, "swarm_command", fake_cmd)
+    mgr = swarm.JobManager(g3_cfg)
+
+    # Normal build with use_cache=True reuses verified GUI bakes (ignore_cache=False)
+    j1 = swarm.Job(
+        id="jb1", terrain=str(t_path), buildpath=str(tmp_path / "b1"), use_cache=True, timeout_s=20
+    )
+    mgr.wait(mgr.submit(j1), 20)
+    assert j1.state == "done", j1.message
+    assert seen_ignore[-1] is False
+
+    # Seed override MUST skip bake cache (ignore_cache=True)
+    j2 = swarm.Job(
+        id="jb2", terrain=str(t_path), buildpath=str(tmp_path / "b2"), seed=42, use_cache=True, timeout_s=20
+    )
+    mgr.wait(mgr.submit(j2), 20)
+    assert j2.state == "done", j2.message
+    assert seen_ignore[-1] is True
+
+    # Variables override MUST skip bake cache (ignore_cache=True)
+    j3 = swarm.Job(
+        id="jb3",
+        terrain=str(t_path),
+        buildpath=str(tmp_path / "b3"),
+        variables={"Duration": 5},
+        use_cache=True,
+        timeout_s=20,
+    )
+    mgr.wait(mgr.submit(j3), 20)
+    assert j3.state == "done", j3.message
+    assert seen_ignore[-1] is True

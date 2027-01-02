@@ -64,6 +64,7 @@ JOB_FILE = ".job.json"
 VARS_FILE = "vars.json"
 BUILD_COPY = ".build.terrain"  # Gaea 3: the terrain copy that points Swarm at the build folder
 BUILD_ARTIFACTS_DIR = ".buildartifacts"  # Gaea 3: intermediate .graw bucket cache inside build folder
+BAKE_RUN_DIR = "_bake_run"  # Gaea 3: temporary stem-preserving staging folder when reusing GUI bakes
 CONSOLE_FILE = "swarm.txt"  # Gaea 3: Swarm's console output
 REPORT_FILE = "report.txt"  # Gaea 3: written by Swarm itself
 MANIFEST_FILE = "build_manifest.json"  # reproducible build metadata
@@ -106,6 +107,7 @@ class Job:
     variables: dict[str, Any] = field(default_factory=dict)
     profile: str | None = None
     region: str | None = None
+    use_cache: bool = True
     label: str = ""  # what this build is, e.g. "seed 7" or "Duration=12"
     timeout_s: float = 1200.0
     state: str = "queued"  # queued | running | done | failed | cancelled | timeout
@@ -168,12 +170,13 @@ def swarm_command(
     vars_file: Path | None = None,
     profile: str | None = None,
     region: str | None = None,
+    ignore_cache: bool = True,
 ) -> list[str]:
     """The argument list for one build (long names with a double dash).
 
     Gaea 3 ignores ``--BuildPath`` (see the module docstring), so it is left out there: ``terrain`` is
     then the build copy whose ``Destination`` is the build folder. ``--Silent`` is left out too, so the
-    console output can be kept.
+    console output can be kept. ``--IgnoreCache`` is omitted only when verified GUI bakes are staged.
     """
     names = swarm_args(cfg)
     g3 = cfg.major >= 3
@@ -184,7 +187,8 @@ def swarm_command(
         args += [names["resolution"], str(resolution)]
     if not g3:
         args += [names["buildpath"], str(buildpath)]
-    args.append(names["ignorecache"])
+    if ignore_cache:
+        args.append(names["ignorecache"])
     if seed is not None:
         args += [names["seed"], str(int(seed))]
     if vars_file is not None:
@@ -194,6 +198,33 @@ def swarm_command(
     if region:
         args += [names["region"], region]
     return args
+
+
+def stage_baked_copy(
+    terrain: Path,
+    buildpath: Path,
+    bake_dir: Path,
+    region: str | None = None,
+    resolution: int | None = None,
+) -> Path:
+    """Stage a stem-preserving terrain copy with hardlinked GUI ``Cache/Bakes/<stem>_<Id>`` files."""
+    run_dir = buildpath / BAKE_RUN_DIR
+    if run_dir.exists():
+        shutil.rmtree(run_dir, ignore_errors=True)
+    staged_bakes = run_dir / "Cache" / "Bakes" / bake_dir.name
+    staged_bakes.mkdir(parents=True, exist_ok=True)
+    for src_file in bake_dir.iterdir():
+        if not src_file.is_file() or _is_link(src_file):
+            continue
+        dst_file = staged_bakes / src_file.name
+        try:
+            os.link(src_file, dst_file)
+        except OSError:
+            shutil.copy2(src_file, dst_file)
+    temp_copy = build_copy(terrain, buildpath, region=region, resolution=resolution)
+    staged_terrain = run_dir / terrain.name
+    os.replace(temp_copy, staged_terrain)
+    return staged_terrain
 
 
 def build_copy(
@@ -468,13 +499,14 @@ def clean_build_artifacts(buildpath: Path, preserve: bool = False) -> int:
 
 def list_outputs(buildpath: Path, since: float = 0.0) -> list[Path]:
     """Files a build wrote into its folder (any depth), without side files or .BuildArtifacts."""
+    skip_dirs = {BUILD_ARTIFACTS_DIR, BAKE_RUN_DIR.lower()}
     try:
         found = [
             p
             for p in buildpath.rglob("*")
             if p.is_file()
             and p.name not in SIDE_FILES
-            and not any(part.lower() == BUILD_ARTIFACTS_DIR for part in p.relative_to(buildpath).parts)
+            and not any(part.lower() in skip_dirs for part in p.relative_to(buildpath).parts)
         ]
     except OSError:
         return []
@@ -582,25 +614,50 @@ class JobManager:
         g3 = cfg.major >= 3
         cli_resolution = job.resolution
         preserve_tiled_cache = False
+        ignore_cache = True
         if g3:
+            from . import bake
             from .serializer import read_terrain
 
-            src_build = bd.definition(read_terrain(Path(job.terrain)))
+            src_path = Path(job.terrain)
+            src_doc = read_terrain(src_path)
+            src_build = bd.definition(src_doc)
             src_tiled = bd.is_tiled(src_build)
             preserve_tiled_cache = bool(bd.get(src_build, "PreserveTiledCache"))
-            terrain = build_copy(
-                Path(job.terrain),
-                buildpath,
-                region=job.region,
-                resolution=job.resolution if src_tiled else None,
-            )
+            # Skip GUI bake cache when seed or variable overrides are set (they change upstream nodes).
+            can_reuse = job.use_cache and job.seed is None and not job.variables
+            bake_dir = bake.valid_bake_dir(src_doc, src_path) if can_reuse else None
+            if bake_dir is not None:
+                terrain = stage_baked_copy(
+                    src_path,
+                    buildpath,
+                    bake_dir,
+                    region=job.region,
+                    resolution=job.resolution if src_tiled else None,
+                )
+                ignore_cache = False
+            else:
+                terrain = build_copy(
+                    src_path,
+                    buildpath,
+                    region=job.region,
+                    resolution=job.resolution if src_tiled else None,
+                )
             if src_tiled:
                 # --Resolution overrides the tile sizes; build_copy wrote them into .build.terrain.
                 cli_resolution = None
         else:
             terrain = Path(job.terrain)
         args = swarm_command(
-            cfg, terrain, buildpath, cli_resolution, job.seed, vars_file, job.profile, job.region
+            cfg,
+            terrain,
+            buildpath,
+            cli_resolution,
+            job.seed,
+            vars_file,
+            job.profile,
+            job.region,
+            ignore_cache=ignore_cache,
         )
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -650,6 +707,16 @@ class JobManager:
         job.pid = None
         if g3:
             clean_build_artifacts(buildpath, preserve=preserve_tiled_cache)
+            bake_stage = buildpath / BAKE_RUN_DIR
+            if bake_stage.is_dir() and not _is_link(bake_stage):
+                # Keep a .build.terrain copy at the root so scale.terrain_of_build still finds it.
+                staged_terrains = list(bake_stage.glob("*.terrain"))
+                if staged_terrains and not (buildpath / BUILD_COPY).exists():
+                    try:
+                        os.replace(staged_terrains[0], buildpath / BUILD_COPY)
+                    except OSError:
+                        pass
+                shutil.rmtree(bake_stage, ignore_errors=True)
         job.outputs = [str(p) for p in list_outputs(buildpath, job.started)]
         found = find_log(cfg, job)
         if found:
