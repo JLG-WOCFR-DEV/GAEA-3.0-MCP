@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from ..config import Config, get_config
-from . import imaging, scale
+from . import horizon, imaging, scale
 from .errors import GaeaError
 from .housekeeping import build_files
 from .images import read_sidecar, save_gray16
@@ -130,6 +130,8 @@ def _origin(build: Path, measured: scale.TerrainScale) -> dict[str, Any]:
 
 def _run(exe: Path, args: list[str], log: Path) -> None:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # Strip host ACES/OCIO config so --factory-startup always has Blender's built-in Non-Color/sRGB spaces.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "OCIO"}
     with log.open("ab") as out:
         try:
             done = subprocess.run(  # noqa: S603 - list args, no shell
@@ -138,6 +140,7 @@ def _run(exe: Path, args: list[str], log: Path) -> None:
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 timeout=TIMEOUT_S,
+                env=env,
                 creationflags=flags,
                 check=False,
             )
@@ -186,6 +189,11 @@ def verify(
         "files": not found["missing"] and found["relative"],
         "sun": turn < 0.1 and abs(lamp_el - elevation) < 0.1 and abs(sky_el - elevation) < 0.1,
     }
+    if spec.get("horizon"):
+        mesh_seam = found.get("horizon_mesh_seam_median_m")
+        checks["horizon_seam_under_5m"] = bool(spec["horizon"]["seam_under_5m"]) and (
+            mesh_seam is None or float(mesh_seam) < 5.0
+        )
     return {
         "ok": all(checks.values()),
         "checks": checks,
@@ -205,6 +213,7 @@ def make_scene(
     sun: tuple[float, float] = (161.0, 55.0),
     vertices: int | None = None,
     preview: bool = True,
+    horizon_file: str | None = None,
     cfg: Config | None = None,
 ) -> dict[str, Any]:
     """Write ``folder/<name>.blend`` with its ``maps`` folder; returns what was made and the checks."""
@@ -263,11 +272,25 @@ def make_scene(
             if exc.code != "no_river":
                 raise
             notes.append(f"no river: {exc.message}")
+    horizon_info: dict[str, Any] | None = None
+    if horizon_file:
+        half_w = measured.width_m * 0.5
+        horizon_info = horizon.prepare_horizon(
+            height_m / max(1e-3, measured.relief_m),
+            (-half_w, half_w, -half_w, half_w),
+            measured.relief_m,
+            measured.base_m or 0.0,
+            maps,
+            name,
+            horizon_source=horizon_file,
+        )
+        images["horizon"] = horizon_info["height_file"]
     spec: dict[str, Any] = {
         "name": name,
         "blend": str(target),
         "images": images,
         "river": str(river_file) if river_file else None,
+        "horizon": horizon_info,
         "width_m": measured.width_m,
         "relief_m": measured.relief_m,
         "vertices": min(vertices or min(height.shape[0], 2048), MAX_VERTICES),
@@ -294,6 +317,7 @@ def make_scene(
         "width_m": spec["width_m"],
         "origin": seen["origin"],
         "river": water,
+        "horizon": horizon_info,
         "notes": notes,
         **result,
     }

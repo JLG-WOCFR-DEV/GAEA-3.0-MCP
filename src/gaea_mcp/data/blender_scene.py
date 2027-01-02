@@ -212,6 +212,35 @@ def build(spec):
             ter[key] = value
     if spec.get("river"):
         river(spec["river"], s.collection)
+    if spec.get("horizon") and "horizon" in images:
+        hspec = spec["horizon"]
+        hme = bpy.data.meshes.new("Horizon")
+        hob = bpy.data.objects.new("Horizon", hme)
+        s.collection.objects.link(hob)
+        hmod = hob.modifiers.new("Heightfield", "NODES")
+        hmod.node_group = mod.node_group
+        hmat = bpy.data.materials.new("HorizonMaterial")
+        hmat.use_nodes = True
+        hbsdf = next(
+            (n for n in hmat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"),
+            None,
+        )
+        if hbsdf is not None:
+            hbsdf.inputs["Base Color"].default_value = (0.24, 0.22, 0.19, 1.0)
+            hbsdf.inputs["Roughness"].default_value = 0.92
+        for hname, hval in (
+            ("Height", images["horizon"]),
+            ("Width", float(hspec["size_m"])),
+            ("Relief", float(hspec["relief_m"])),
+            ("Vertices", int(hspec["resolution"])),
+            ("Material", hmat),
+        ):
+            set_input(hmod, hname, hval)
+        hob.location = (
+            float(hspec["center_x_m"]),
+            -float(hspec["center_z_m"]),
+            float(hspec["base_altitude_m"]) - float(spec["origin"].get("base_altitude_m") or 0.0),
+        )
     # one sun for the lamp and the sky
     azimuth, elevation = (math.radians(v) for v in spec["sun"])
     lamp = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
@@ -325,6 +354,38 @@ def check(spec):
                 max(bpy.data.objects["River"].bound_box, key=lambda b: b[2]),
             )
         ]
+    if bpy.data.objects.get("Horizon") and spec.get("horizon"):
+        hspec = spec["horizon"]
+        hob = bpy.data.objects["Horizon"]
+        hev = hob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        hme = hev.to_mesh()
+        hco = np.empty(len(hme.vertices) * 3, np.float32)
+        hme.vertices.foreach_get("co", hco)
+        hco = hco.reshape(-1, 3) + np.array(
+            [hob.location.x, hob.location.y, hob.location.z], dtype=np.float32
+        )
+        hn = int(hspec["resolution"])
+        hsize = float(hspec["size_m"])
+        hhalf = hsize / 2.0
+        hcol = np.rint((hco[:, 0] - hob.location.x + hhalf) / hsize * (hn - 1)).astype(int)
+        hrow = np.rint((hhalf - (hco[:, 1] - hob.location.y)) / hsize * (hn - 1)).astype(int)
+        hz = np.full((hn, hn), np.nan, np.float32)
+        hz[np.clip(hrow, 0, hn - 1), np.clip(hcol, 0, hn - 1)] = hco[:, 2]
+        # Compare Terrain perimeter vertices against bilinearly sampled Horizon mesh Z
+        border = (row == 0) | (row == n - 1) | (col == 0) | (col == n - 1)
+        bx, by, bz_ter = co[border, 0], co[border, 1], co[border, 2]
+        fx = np.clip((bx - hob.location.x + hhalf) / hsize * (hn - 1), 0.0, hn - 1.0001)
+        fy = np.clip((hhalf - (by - hob.location.y)) / hsize * (hn - 1), 0.0, hn - 1.0001)
+        x0, y0 = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        tx, ty = fx - x0, fy - y0
+        top = hz[y0, x0] * (1.0 - tx) + hz[y0, x0 + 1] * tx
+        bot = hz[y0 + 1, x0] * (1.0 - tx) + hz[y0 + 1, x0 + 1] * tx
+        bz_hor = top * (1.0 - ty) + bot * ty
+        valid = np.isfinite(bz_hor)
+        if np.any(valid):
+            bdiff = np.abs(bz_ter[valid] - bz_hor[valid])
+            grid["horizon_mesh_seam_median_m"] = round(float(np.median(bdiff)), 4)
+            grid["horizon_mesh_seam_max_m"] = round(float(np.max(bdiff)), 4)
     with open(spec["check_json"], "w", encoding="utf-8") as fh:
         json.dump(grid, fh)
 

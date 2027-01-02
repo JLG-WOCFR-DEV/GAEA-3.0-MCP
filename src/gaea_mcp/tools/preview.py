@@ -27,13 +27,15 @@ from mcp.server.mcpserver import Image, MCPServer
 from pydantic import Field
 
 from ..config import Config, get_config
-from ..core import blender, geocam, imaging, render3d, similarity
+from ..core import blender, geocam, imaging, render3d, similarity, tiles
+from ..core import builddef as bd
 from ..core import feedback as fb
 from ..core import scale as sc
 from ..core.errors import GaeaError
 from ..core.images import read_sidecar
 from ..core.sandbox import previews_dir
 from ..core.serializer import read_terrain
+from ..core.skeleton import asset
 from ..core.swarm import ACTIVE, get_manager
 from ..core.views import output_kinds
 from ..strict import make_strict
@@ -58,39 +60,98 @@ def _kinds(terrain: Path) -> dict[str, str]:
 
 @dataclass
 class Build:
-    """The pictures of one build, or one picture given by path (``chosen``) with its neighbours."""
+    """The pictures of one build (or tiled logical outputs), or one picture given by path."""
 
     images: list[Path]
     kinds: dict[str, str]
     name: str  # used in preview file names
     label: str
     chosen: Path | None = None
+    tile_sets: dict[Path, tiles.TileSet] = field(default_factory=dict, repr=False)
+    full_sizes: dict[Path, tuple[int, int]] = field(default_factory=dict, repr=False)
+    tile: tuple[int, int] | None = None
     cache: dict[Path, imaging.Loaded] = field(default_factory=dict, repr=False)
+
+    def _probe_file(self, path: Path) -> Path:
+        tset = self.tile_sets.get(path)
+        if tset is None:
+            return path
+        return tset.tile_at(*self.tile) if self.tile is not None else tset.first_tile
 
     def kind(self, path: Path) -> str:
         known = self.kinds.get(path.stem.lower())
         if known == "mask" or (known is None and "mask" in path.stem.lower()):
             return "mask"
-        return "color" if imaging.is_color_file(path) else "height"
+        if path in self.cache:
+            return "color" if self.cache[path].is_color else "height"
+        tset = self.tile_sets.get(path)
+        if tset is not None and self.tile is None:
+            return "color" if any(imaging.is_color_file(p) for p in tset.tiles.values()) else "height"
+        return "color" if imaging.is_color_file(self._probe_file(path)) else "height"
 
     def load(self, path: Path) -> imaging.Loaded:
         if path not in self.cache:
-            self.cache[path] = imaging.load_image(path)
+            tset = self.tile_sets.get(path)
+            if tset is None:
+                self.cache[path] = imaging.load_image(path)
+            elif self.tile is not None:
+                self.cache[path] = imaging.load_image(tset.tile_at(*self.tile))
+            else:
+                loaded, full_wh = tiles.load_mosaic(tset)
+                self.cache[path] = loaded
+                self.full_sizes[path] = full_wh
         return self.cache[path]
+
+    def scale_of(
+        self, path: Path, width_m: float | None = None, relief_m: float | None = None
+    ) -> sc.TerrainScale:
+        base_scale = sc.for_output(self._probe_file(path), width_m, relief_m)
+        tset = self.tile_sets.get(path)
+        if tset is not None and self.tile is not None and width_m is None:
+            return sc.TerrainScale(
+                base_scale.width_m / tset.cols,
+                base_scale.relief_m,
+                base_scale.base_m,
+                base_scale.source,
+                f"tile [{self.tile[0]}, {self.tile[1]}] of {tset.cols}x{tset.rows}",
+            )
+        if tset is None and width_m is None:
+            parsed = tiles.parse_tile_stem(path.stem)
+            if parsed is not None:
+                base_stem, tx, ty = parsed
+                cols, rows = _single_tile_grid(path, base_stem)
+                if cols >= 2:
+                    return sc.TerrainScale(
+                        base_scale.width_m / cols,
+                        base_scale.relief_m,
+                        base_scale.base_m,
+                        base_scale.source,
+                        f"tile [{tx}, {ty}] of {cols}x{rows}",
+                    )
+        return base_scale
 
     def preload(self, paths: list[Path]) -> None:
         """Read several pictures at once (a 4096 px PNG takes a while to unpack)."""
-        missing = [p for p in dict.fromkeys(paths) if p not in self.cache]
+        missing = [p for p in dict.fromkeys(paths) if p not in self.cache and p not in self.tile_sets]
         if len(missing) > 1:
             with ThreadPoolExecutor(fb.WORKERS) as pool:
                 self.cache.update(zip(missing, pool.map(imaging.load_image, missing), strict=True))
 
     def find(self, output: str) -> Path:
-        key = output.lower()
-        match = [p for p in self.images if key in (p.name.lower(), p.stem.lower())]
-        # "Height" means Height_Out before Height_Deposits.
-        match = match or [p for p in self.images if p.stem.lower() == f"{key}_out"]
-        match = match or [p for p in self.images if key in p.stem.lower()]
+        key = output.replace("\\", "/").lower()
+        if "/" in key:
+            match = [
+                p
+                for p in self.images
+                if p.as_posix().lower().endswith((f"/{key}", f"/{key}{p.suffix.lower()}"))
+            ]
+            match = match or [p for p in self.images if f"{key}_out" in p.as_posix().lower()]
+            match = match or [p for p in self.images if key in p.as_posix().lower()]
+        else:
+            match = [p for p in self.images if key in (p.name.lower(), p.stem.lower())]
+            # "Height" means Height_Out before Height_Deposits.
+            match = match or [p for p in self.images if p.stem.lower() == f"{key}_out"]
+            match = match or [p for p in self.images if key in p.stem.lower()]
         if not match:
             have = ", ".join(p.name for p in self.images)
             raise GaeaError("unknown_output", f"No output matches {output!r}", f"have: {have}")
@@ -110,28 +171,83 @@ class Build:
 
 
 def _pictures(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in imaging.IMAGE_SUFFIXES)
+    return tiles.discover_image_files(folder)
 
 
-def _from_path(text: str) -> Build:
+def _single_tile_grid(path: Path, base_stem: str) -> tuple[int, int]:
+    """Grid dimensions ``(cols, rows)`` for a single tile file, from sibling tiles or ``.build.terrain``."""
+    _, sib_sets = tiles.group_outputs(tiles.discover_image_files(path.parent), path.parent, strict=False)
+    for tset in sib_sets.values():
+        if tset.base_stem.lower() == base_stem.lower() and tset.suffix.lower() == path.suffix.lower():
+            return tset.cols, tset.rows
+    doc = sc.terrain_of_build(path)
+    if doc is not None:
+        try:
+            definition = asset(doc).get("BuildDefinition")
+        except GaeaError:
+            definition = None
+        if isinstance(definition, dict):
+            n = bd.get(definition, "NumberOfTiles")
+            if isinstance(n, int) and not isinstance(n, bool) and n >= 2:
+                return n, n
+    return 1, 1
+
+
+def _make_build(
+    raw_images: list[Path],
+    root: Path,
+    kinds: dict[str, str],
+    name: str,
+    label: str,
+    chosen: Path | None = None,
+    tile: tuple[int, int] | None = None,
+) -> Build:
+    if chosen is not None:
+        return Build([chosen], kinds, name, label, chosen)
+    logical, tile_sets = tiles.group_outputs(raw_images, root, strict=tile is None)
+    if tile is not None and not tile_sets:
+        raise GaeaError(
+            "not_tiled",
+            f"{label} has no tiled outputs to select with tile={list(tile)}",
+            "omit tile for single-image builds",
+        )
+    if tile is not None:
+        name = f"{name}_y{tile[1]}_x{tile[0]}"
+        label = f"{label} [tile {tile[0]}, {tile[1]}]"
+    elif tile_sets:
+        first_ts = next(iter(tile_sets.values()))
+        label = f"{label} [{first_ts.cols}x{first_ts.rows} tiles]"
+    return Build(logical, kinds, name, label, None, tile_sets, tile=tile)
+
+
+def _from_path(text: str, tile: tuple[int, int] | None = None) -> Build:
     path = Path(text.strip().strip('"'))
     if not path.is_absolute():
         raise GaeaError("bad_path", f"{path} is not a full path", "pass a full path, or job")
-    folder = path if path.is_dir() else path.parent
-    if path.is_dir() and not _pictures(path):
-        raise GaeaError("no_outputs", f"{path} holds no pictures", "pass a build folder or an output file")
-    doc = sc.terrain_of_build(folder)
+    folder = sc.build_root_of(path) if path.is_dir() else sc.build_root_of(path.parent)
     if path.is_dir():
-        images = _pictures(folder)
-    else:  # its neighbours count only in a build folder: elsewhere they are unrelated pictures
-        images = sorted({path, *_pictures(folder)}) if doc is not None and path.is_file() else [path]
+        raw = _pictures(path)
+        if not raw:
+            raise GaeaError(
+                "no_outputs", f"{path} holds no pictures", "pass a build folder or an output file"
+            )
+        doc = sc.terrain_of_build(folder)
+        kinds = output_kinds(doc) if doc is not None else {}
+        return _make_build(raw, path, kinds, path.name, path.name, None, tile=tile)
+    if not path.is_file():
+        raise GaeaError("file_not_found", f"{path} not found", "check the file path")
+    doc = sc.terrain_of_build(folder)
     kinds = output_kinds(doc) if doc is not None else {}
-    return Build(images, kinds, folder.name, folder.name, None if path.is_dir() else path)
+    parsed = tiles.parse_tile_stem(path.stem)
+    if parsed is not None:
+        kinds.setdefault(path.stem.lower(), kinds.get(parsed[0].lower(), "height"))
+    images = sorted({path, *_pictures(path.parent)}) if doc is not None and parsed is None else [path]
+    return Build(images, kinds, folder.name, folder.name, path)
 
 
-def open_build(job: str | None, file: str | None) -> Build:
+def open_build(job: str | None, file: str | None, tile: tuple[int, int] | None = None) -> Build:
     if file:
-        return _from_path(file)
+        return _from_path(file, tile=tile)
     manager = get_manager()
     jobs = manager.all()
     if job is None and not jobs:
@@ -139,14 +255,15 @@ def open_build(job: str | None, file: str | None) -> Build:
     found = manager.get(job) if job else jobs[-1]
     if found.state in ACTIVE:
         raise GaeaError("job_not_finished", f"{found.id} is {found.state}", f"jobs status job={found.id}")
-    images = [Path(p) for p in found.outputs if Path(p).suffix.lower() in imaging.IMAGE_SUFFIXES]
-    if not images:
+    raw = [Path(p) for p in found.outputs if Path(p).suffix.lower() in imaging.IMAGE_SUFFIXES]
+    if not raw:
         raise GaeaError(
             "no_outputs", f"{found.id} ({found.state}) has no image outputs", f"jobs report job={found.id}"
         )
-    folder = Path(found.buildpath).name
+    root = Path(found.buildpath)
+    folder = root.name
     label = f"{folder} [{found.label}]" if found.label else folder
-    return Build(images, _kinds(Path(found.terrain)), folder, label)
+    return _make_build(raw, root, _kinds(Path(found.terrain)), folder, label, tile=tile)
 
 
 def pick_output(job: str | None, file: str | None, output: str | None) -> tuple[Path, str | None, str]:
@@ -165,7 +282,7 @@ def _layer(build: Build, path: Path, width_m: float | None = None, relief_m: flo
     kind = build.kind(path)
     if kind == "color" and not loaded.is_color:
         kind = "height"  # a grey picture stored as RGB
-    scale = sc.for_output(path, width_m, relief_m)
+    scale = build.scale_of(path, width_m, relief_m)
     return fb.Layer(path.stem.removesuffix("_Out"), kind, loaded.data, scale, path, build.label)
 
 
@@ -281,7 +398,8 @@ def _stats(build: Build, output: str | None, detail: bool, width: float | None, 
     if output and output.lower() == "all":
 
         def one(path: Path) -> tuple[dict[str, Any], str]:
-            alone = Build([path], build.kinds, build.name, build.label)  # freed when it is measured
+            tsets = {path: build.tile_sets[path]} if path in build.tile_sets else {}
+            alone = Build([path], build.kinds, build.name, build.label, tile_sets=tsets, tile=build.tile)
             layer = _layer(alone, path, width, relief)
             found, warnings = _measure(layer)
             line = _short(layer, found) + (f" | warning: {warnings[0]}" if warnings else "")
@@ -295,6 +413,8 @@ def _stats(build: Build, output: str | None, detail: bool, width: float | None, 
     layer = _layer(build, path, width, relief)
     found, warnings = _measure(layer)
     high, wide = layer.data.shape[:2]
+    full_wh = build.full_sizes.get(path)
+    tset = build.tile_sets.get(path)
     if detail:
         scale = {
             "width_m": layer.scale.width_m,
@@ -302,10 +422,23 @@ def _stats(build: Build, output: str | None, detail: bool, width: float | None, 
             "base_altitude_m": layer.scale.base_m,
             "source": layer.scale.source,
         }
-        head = {"file": str(path), "kind": layer.kind, "width": wide, "height": high, "scale": scale}
+        head: dict[str, Any] = {
+            "file": str(path),
+            "kind": layer.kind,
+            "width": full_wh[0] if full_wh else wide,
+            "height": full_wh[1] if full_wh else high,
+            "scale": scale,
+        }
+        if tset is not None and build.tile is None:
+            head["tiles"] = [tset.cols, tset.rows]
+            head["mosaic_px"] = [wide, high]
         return to_json({**head, **found, "warnings": warnings})
     source = build.load(path).source
-    lines = [f"{path.name}: {wide}x{high} {source}, {layer.kind}", *_number_lines(layer, found)]
+    if full_wh and tset is not None and build.tile is None:
+        dims = f"{full_wh[0]}x{full_wh[1]} ({tset.cols}x{tset.rows} tiles, measured on {wide}x{high} mosaic)"
+    else:
+        dims = f"{wide}x{high}"
+    lines = [f"{path.name}: {dims} {source}, {layer.kind}", *_number_lines(layer, found)]
     return reply([*lines, *(f"warning: {w}" for w in warnings)])
 
 
@@ -627,6 +760,14 @@ def _pair(value: list[float] | None, name: str) -> tuple[float, float] | None:
     return float(value[0]), float(value[1])
 
 
+def _tile_pair(value: list[int] | None) -> tuple[int, int] | None:
+    if value is None:
+        return None
+    if len(value) != 2 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in value):
+        raise GaeaError("bad_tile", f"tile {value}", "tile=[x, y] as 0-based non-negative integers")
+    return int(value[0]), int(value[1])
+
+
 def make_preview(
     action: str,
     job: str | None = None,
@@ -650,6 +791,7 @@ def make_preview(
     width_m: float | None = None,
     relief_m: float | None = None,
     gps: list[float] | None = None,
+    tile: list[int] | None = None,
 ) -> Any:
     cfg = get_config()
     if action == "compare":
@@ -677,14 +819,15 @@ def make_preview(
         )
     light = render3d.Sun(*sun) if sun else render3d.Sun()
     middle = _pair(target, "target") or (0.5, 0.5)
-    build = open_build(job, file)
+    build = open_build(job, file, tile=_tile_pair(tile))
     eye_pair = _pair(eye, "eye")
     gps_info: dict[str, Any] | None = None
     if gps is not None:
         if len(gps) != 2:
             raise GaeaError("bad_gps", f"gps {gps}", "pass gps=[lat, lon]")
         probe = build.pick(output)
-        source_dem = sc.input_of_build(probe.parent)
+        root = sc.build_root_of(build._probe_file(probe))
+        source_dem = sc.input_of_build(root)
         meta = (read_sidecar(source_dem) if source_dem else None) or {}
         if meta.get("has_rotation"):
             raise GaeaError(
@@ -692,7 +835,7 @@ def make_preview(
                 "Cannot place GPS camera on a rotated GeoTIFF raster",
                 "north-up reproject the DEM before importing",
             )
-        origin_meta = blender._origin(probe.parent, sc.for_output(probe, width_m, relief_m))
+        origin_meta = blender._origin(root, build.scale_of(probe, width_m, relief_m))
         if "epsg" not in origin_meta:
             raise GaeaError(
                 "no_georef",
@@ -822,13 +965,17 @@ def register(mcp: MCPServer) -> None:
                 description="render3d: place camera at WGS84 [lat, lon] using DEM georeference",
             ),
         ] = None,
+        tile: Annotated[
+            list[int] | None,
+            Field(min_length=2, max_length=2, description="tiled build: inspect single 0-based tile [x, y]"),
+        ] = None,
     ) -> list[Any] | str:
         """See a build: image, render3d (perspective), overlay (masks on relief), sheet (4 views), compare (before/after, sweeps), or stats (numbers)."""  # noqa: E501
 
         def work() -> Any:
             return make_preview(
                 action, job, file, output, size, png, mode, detail, masks, others, drape, azimuth, elevation,
-                zoom, target, eye, eye_height_m, sun, exaggeration, width_m, relief_m, gps,
+                zoom, target, eye, eye_height_m, sun, exaggeration, width_m, relief_m, gps, tile,
             )  # fmt: skip
 
         log.info("preview action=%s", action)

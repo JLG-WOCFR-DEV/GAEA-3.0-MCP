@@ -1702,3 +1702,453 @@ def test_pr9_review_regressions_facets_canopy_gps_and_file_safety(cfg, tmp_path:
             assert f1["mask_file"] != f2["mask_file"]
 
     asyncio.run(_test_images_safety())
+
+
+def test_tiled_previews_mosaic_single_tile_and_corridor_filter(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import housekeeping as hk
+    from gaea_mcp.core import tiles
+    from gaea_mcp.core.errors import GaeaError
+    from gaea_mcp.tools.preview import make_preview
+
+    bdir = tmp_path / "tiled_canyon_001"
+    node_dir = bdir / "Mountain"
+    node_dir.mkdir(parents=True)
+    (bdir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 8000, "relief_m": 1000}}),
+        encoding="utf-8",
+    )
+    # 2x2 grid of 64x64 16-bit height tiles with a real slope
+    ramp = np.linspace(0, 50000, 64, dtype=np.uint16)
+    tile_img = np.tile(ramp, (64, 1))
+    for ty in range(2):
+        for tx in range(2):
+            Image.fromarray(tile_img).save(node_dir / f"canyon_height_Out_y{ty}_x{tx}.png")
+
+    mosaic = json.loads(str(make_preview("stats", file=str(bdir), detail=True)))
+    assert mosaic["kind"] == "height"
+    assert mosaic["tiles"] == [2, 2]
+    assert mosaic["width"] == 128
+    assert mosaic["height"] == 128
+    assert mosaic["scale"]["width_m"] == 8000.0
+
+    one_by_arg = json.loads(str(make_preview("stats", file=str(bdir), tile=[1, 1], detail=True)))
+    assert "tiles" not in one_by_arg
+    assert one_by_arg["width"] == 64
+    assert one_by_arg["scale"]["width_m"] == 4000.0
+
+    # Single tile passed directly via file= must report the same physical tile width and slope
+    one_by_file = json.loads(
+        str(make_preview("stats", file=str(node_dir / "canyon_height_Out_y1_x1.png"), detail=True))
+    )
+    assert one_by_file["width"] == 64
+    assert one_by_file["scale"]["width_m"] == 4000.0
+    assert one_by_file["mean_slope_deg"] == one_by_arg["mean_slope_deg"]
+
+    # Single tile alone in a folder still gets its grid width from .build.terrain (Gaea 3 CountPerAxis)
+    solo_dir = tmp_path / "solo_tile_build"
+    solo_dir.mkdir()
+    (solo_dir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 8000, "relief_m": 1000}}),
+        encoding="utf-8",
+    )
+    (solo_dir / ".build.terrain").write_text(
+        json.dumps(
+            {
+                "Assets": {
+                    "$values": [
+                        {
+                            "Terrain": {"Nodes": {}},
+                            "BuildDefinition": {
+                                "Sizing": {"Resolution": 4096},
+                                "Tiles": {"CountPerAxis": 4},
+                            },
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    solo_tile = solo_dir / "height_Out_y2_x1.png"
+    Image.fromarray(tile_img).save(solo_tile)
+    solo_stats = json.loads(str(make_preview("stats", file=str(solo_tile), detail=True)))
+    assert solo_stats["scale"]["width_m"] == 2000.0
+
+    # Corridor tile filtering keeps untiled files + requested X column only
+    all_files = [*hk.build_files(bdir), bdir / "build_manifest.json"]
+    kept = tiles.filter_files_by_tiles(all_files, tiles_x=[1])
+    kept_names = [p.name for p in kept]
+    assert "canyon_height_Out_y0_x1.png" in kept_names
+    assert "canyon_height_Out_y1_x1.png" in kept_names
+    assert "canyon_height_Out_y0_x0.png" not in kept_names
+    assert "build_manifest.json" in kept_names
+    with pytest.raises(GaeaError) as exc_info:
+        tiles.filter_files_by_tiles(all_files, tiles_x=[5])
+    assert exc_info.value.code == "unknown_tile"
+
+
+def test_tiled_previews_review_regressions(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import tiles
+    from gaea_mcp.core.errors import GaeaError
+    from gaea_mcp.tools.preview import make_preview
+
+    # 1. Snow-first color mosaic: white (0, 0) tile must not turn the whole color mosaic grey
+    color_dir = tmp_path / "snow_first_color"
+    color_dir.mkdir()
+    white = np.full((32, 32, 3), 255, dtype=np.uint8)
+    red = np.zeros((32, 32, 3), dtype=np.uint8)
+    red[:, :, 0] = 220
+    red[:, :, 1] = 40
+    red[:, :, 2] = 40
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y0_x0.png")
+    Image.fromarray(red, mode="RGB").save(color_dir / "SatMap_Out_y0_x1.png")
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y1_x0.png")
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y1_x1.png")
+
+    logical, tsets = tiles.group_outputs(tiles.discover_image_files(color_dir), color_dir)
+    assert len(logical) == 1
+    loaded, (full_w, full_h) = tiles.load_mosaic(tsets[logical[0]])
+    assert (full_w, full_h) == (64, 64)
+    assert loaded.is_color is True
+    assert loaded.data.ndim == 3
+    assert float(loaded.data[:, :, 0].mean()) > float(loaded.data[:, :, 1].mean())
+
+    color_stats = json.loads(str(make_preview("stats", file=str(color_dir), detail=True)))
+    assert color_stats["kind"] == "color"
+
+    # 2. Missing column (3x3 without x=1) and missing single tile (2x2 without (1, 1)) refused on mosaic
+    gap_dir = tmp_path / "gap_col_build"
+    gap_dir.mkdir()
+    flat = np.full((16, 16), 30000, dtype=np.uint16)
+    for ty in range(3):
+        for tx in (0, 2):
+            Image.fromarray(flat).save(gap_dir / f"Height_Out_y{ty}_x{tx}.png")
+    with pytest.raises(GaeaError) as exc_gap:
+        make_preview("stats", file=str(gap_dir))
+    assert exc_gap.value.code == "missing_tiles"
+
+    partial_dir = tmp_path / "partial_2x2"
+    partial_dir.mkdir()
+    for tx, ty in ((0, 0), (1, 0), (0, 1)):
+        Image.fromarray(flat).save(partial_dir / f"Height_Out_y{ty}_x{tx}.png")
+    with pytest.raises(GaeaError) as exc_part:
+        make_preview("stats", file=str(partial_dir))
+    assert exc_part.value.code == "missing_tiles"
+    # Single-tile inspection still works on an incomplete build
+    ok_tile = json.loads(str(make_preview("stats", file=str(partial_dir), tile=[0, 0], detail=True)))
+    assert ok_tile["width"] == 16
+
+    # 3. NodeSubFolder duplicate filenames stay two separate logical outputs
+    dup_dir = tmp_path / "dup_subfolders"
+    (dup_dir / "Erosion").mkdir(parents=True)
+    (dup_dir / "Mountain").mkdir(parents=True)
+    low = np.full((16, 16), 10000, dtype=np.uint16)
+    high = np.full((16, 16), 50000, dtype=np.uint16)
+    for ty in range(2):
+        for tx in range(2):
+            Image.fromarray(low).save(dup_dir / "Erosion" / f"Height_Out_y{ty}_x{tx}.png")
+            Image.fromarray(high).save(dup_dir / "Mountain" / f"Height_Out_y{ty}_x{tx}.png")
+
+    all_rows = json.loads(str(make_preview("stats", file=str(dup_dir), output="all", detail=True)))
+    assert len(all_rows) == 2
+    erosion_only = json.loads(
+        str(make_preview("stats", file=str(dup_dir), output="Erosion/Height", detail=True))
+    )
+    mountain_only = json.loads(
+        str(make_preview("stats", file=str(dup_dir), output="Mountain/Height", detail=True))
+    )
+    assert "Erosion" in erosion_only["file"]
+    assert "Mountain" in mountain_only["file"]
+    assert mountain_only["mean"] > erosion_only["mean"]
+
+
+def test_houdini_export_review_fixes(tmp_path: Path, g3_cfg, monkeypatch) -> None:
+    from typing import Any
+
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import houdini
+
+    bdir = tmp_path / "houdini_build_001"
+    (bdir / "Height").mkdir(parents=True)
+    (bdir / "FlowMask").mkdir(parents=True)
+    (bdir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 4000, "relief_m": 1000}}),
+        encoding="utf-8",
+    )
+    ramp = np.linspace(0, 50000, 32, dtype=np.uint16)
+    height_img = np.tile(ramp, (32, 1))
+    mask_img = np.full((32, 32), 20000, dtype=np.uint16)
+    # Same basename in two NodeSubFolder dirs -> must not collide when copy_maps=True
+    for ty in range(2):
+        for tx in range(2):
+            Image.fromarray(height_img).save(bdir / "Height" / f"Out_y{ty}_x{tx}.png")
+            Image.fromarray(mask_img).save(bdir / "FlowMask" / f"Out_y{ty}_x{tx}.png")
+
+    fake_hython = tmp_path / "hython.exe"
+    fake_hython.write_text("", encoding="utf-8")
+    monkeypatch.setattr(houdini, "find_hython", lambda *a, **k: fake_hython)
+
+    verify_override: dict[str, Any] = {
+        "layers": ["height", "flowmask"],
+        "hf_span_x_m": 4000.0,
+        "hf_span_z_m": 4000.0,
+        "mesh": {
+            "x_min_m": -2000.0,
+            "x_max_m": 2000.0,
+            "y_min_m": 0.0,
+            "y_max_m": 760.0,
+            "z_min_m": -2000.0,
+            "z_max_m": 2000.0,
+            "span_x_m": 4000.0,
+            "span_y_m": 760.0,
+            "span_z_m": 4000.0,
+            "points": 1024,
+            "prims": 961,
+        },
+        "usd": {
+            "span_x_m": 4000.0,
+            "span_y_m": 760.0,
+            "span_z_m": 4000.0,
+            "y_min_m": 0.0,
+            "y_max_m": 760.0,
+            "meters_per_unit": 1.0,
+            "up_axis": "Y",
+            "materials": 4,
+            "geom_prims": 4,
+            "bound_prims": 4,
+            "bytes": 4096,
+        },
+    }
+    seen_specs: list[dict[str, Any]] = []
+
+    def fake_run(_hython: Path, mode: str, spec_path: Path, _out_path: Path) -> dict[str, Any]:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        if mode == "build":
+            seen_specs.append(spec)
+            out_dir = Path(spec["output_dir"])
+            hip = out_dir / f"{spec['name']}.hiplc"
+            usd = out_dir / f"{spec['name']}.usdc"
+            hip.write_text("hip", encoding="utf-8")
+            usd.write_text("usd", encoding="utf-8")
+            return {
+                "hip_file": str(hip),
+                "usd_file": str(usd),
+                "houdini_version": "21.0.0",
+                "license": "Indie",
+            }
+        return verify_override
+
+    monkeypatch.setattr(houdini, "_run_hython", fake_run)
+
+    out_folder = tmp_path / "scene_out"
+    res = houdini.make_scene(bdir, out_folder, "canyon", copy_maps=True, cfg=g3_cfg)
+    assert all(res["checks"].values()), res["checks"]
+    # Both Height/Out_y0_x0.png and FlowMask/Out_y0_x0.png exist separately under maps/
+    assert (out_folder / "maps" / "Height" / "Out_y0_x0.png").is_file()
+    assert (out_folder / "maps" / "FlowMask" / "Out_y0_x0.png").is_file()
+    first_bytes = (out_folder / "maps" / "Height" / "Out_y0_x0.png").read_bytes()
+
+    # Overwrite source tile with new relief and re-export -> copy_maps must refresh stale maps
+    updated_img = np.tile(np.linspace(0, 60000, 32, dtype=np.uint16), (32, 1))
+    Image.fromarray(updated_img).save(bdir / "Height" / "Out_y0_x0.png")
+    houdini.make_scene(bdir, out_folder, "canyon", copy_maps=True, cfg=g3_cfg)
+    second_bytes = (out_folder / "maps" / "Height" / "Out_y0_x0.png").read_bytes()
+    assert second_bytes != first_bytes
+    assert second_bytes == (bdir / "Height" / "Out_y0_x0.png").read_bytes()
+
+    # Flat 0 m Houdini mesh must FAIL relief_within_scale_m when source terrain has relief
+    verify_override["mesh"]["span_y_m"] = 0.0
+    verify_override["mesh"]["y_max_m"] = 0.0
+    res_flat = houdini.make_scene(bdir, out_folder, "canyon", copy_maps=False, cfg=g3_cfg)
+    assert res_flat["checks"]["relief_within_scale_m"] is False
+
+    # Unbound USD prims must FAIL usd_materials_bound even when /World/Looks has materials
+    verify_override["mesh"]["span_y_m"] = 760.0
+    verify_override["usd"]["bound_prims"] = 2
+    res_unbound = houdini.make_scene(bdir, out_folder, "canyon", copy_maps=False, cfg=g3_cfg)
+    assert res_unbound["checks"]["usd_materials_bound"] is False
+
+
+def test_unreal_landscape_export_and_review_fixes(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import unreal
+    from gaea_mcp.core.errors import GaeaError
+
+    bdir = tmp_path / "ue_tiled_build"
+    bdir.mkdir()
+    (bdir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 4000, "relief_m": 2500}}),
+        encoding="utf-8",
+    )
+    # Minimal .build.terrain where SlopeMask is a Slope node whose primary port defaults to height
+    (bdir / ".build.terrain").write_text(
+        json.dumps(
+            {
+                "Assets": {
+                    "$values": [
+                        {
+                            "Terrain": {
+                                "Nodes": {
+                                    "101": {
+                                        "Id": 101,
+                                        "Name": "SlopeMask",
+                                        "$type": "QuadSpinner.Gaea.Nodes.Slope, Gaea.Nodes",
+                                        "Ports": {
+                                            "$values": [
+                                                {
+                                                    "Name": "Out",
+                                                    "Type": "PrimaryOut",
+                                                    "IsExporting": True,
+                                                }
+                                            ]
+                                        },
+                                        "SaveDefinition": {
+                                            "Filename": "SlopeMask",
+                                            "Format": "PNG8",
+                                            "IsEnabled": True,
+                                        },
+                                    }
+                                }
+                            },
+                            "BuildDefinition": {"Sizing": {"Resolution": 256}},
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 2x2 sloped height tiles + SlopeMask + SatMap color
+    yy, xx = np.meshgrid(np.linspace(0, 1, 128), np.linspace(0, 1, 128), indexing="ij")
+    for ty in range(2):
+        for tx in range(2):
+            h_tile = np.clip((xx + tx) * 0.35 + (yy + ty) * 0.15, 0.0, 1.0)
+            Image.fromarray(np.round(h_tile * 65535.0).astype(np.uint16)).save(
+                bdir / f"Height_Out_y{ty}_x{tx}.png"
+            )
+            slope_tile = np.full((128, 128), 180, dtype=np.uint8)
+            Image.fromarray(slope_tile, mode="L").save(bdir / f"SlopeMask_y{ty}_x{tx}.png")
+            color_tile = np.zeros((128, 128, 3), dtype=np.uint8)
+            color_tile[:, :, 0] = 190
+            color_tile[:, :, 1] = 120
+            color_tile[:, :, 2] = 80
+            Image.fromarray(color_tile, mode="RGB").save(bdir / f"SatMap_Out_y{ty}_x{tx}.png")
+
+    # 1. Tiled export uses shared vertex grid -> 0.0 m border seam, SlopeMask packed, notes present
+    tiled_dir = tmp_path / "ue_tiled_out"
+    res_tiled = unreal.export_unreal(bdir, tiled_dir, "canyon", ue_size=127, ue_tiled=True, cfg=g3_cfg)
+    assert all(res_tiled["checks"].values()), res_tiled["checks"]
+    assert res_tiled["seam_median_m"] == 0.0
+    assert res_tiled["seam_max_m"] == 0.0
+    assert res_tiled["checks"]["seam_max_under_10cm"] is True
+    assert "slopemask" in res_tiled["tiles"][0]["masks"]["weightmaps"]
+    assert any("SatMap" in n or "Color map" in n for n in res_tiled["notes"])
+
+    # 2. Re-exporting 1 tile to the same folder removes the 3 stale tiles
+    assert (tiled_dir / "canyon_x1_y1.r16").is_file()
+    res_one = unreal.export_unreal(
+        bdir, tiled_dir, "canyon", ue_size=127, tiles_x=[0], tiles_y=[0], ue_tiled=True, cfg=g3_cfg
+    )
+    assert res_one["exported_tiles"] == 1
+    assert (tiled_dir / "canyon_x0_y0.r16").is_file()
+    assert not (tiled_dir / "canyon_x1_y1.r16").exists()
+    assert not (tiled_dir / "canyon_x1_y0.r16").exists()
+    assert not (tiled_dir / "canyon_x0_y1.r16").exists()
+
+    # 3. Single stitched Landscape with auto-clamped size emits resampling note
+    single_dir = tmp_path / "ue_single_out"
+    res_single = unreal.export_unreal(bdir, single_dir, "canyon", ue_size=None, ue_tiled=False, cfg=g3_cfg)
+    assert all(res_single["checks"].values()), res_single["checks"]
+    assert res_single["ue_size"] == 253
+    assert any(
+        "Resampled from 256 px to nearest valid UE5 Landscape size 253 px" in n
+        for n in res_single["notes"]
+    )
+    assert "slopemask" in res_single["masks"]["weightmaps"]
+
+    # 4. Non-square stitched subset rejected
+    with pytest.raises(GaeaError) as exc_ns:
+        unreal.export_unreal(bdir, tmp_path / "ue_bad", "canyon", tiles_x=[0], tiles_y=[0, 1], ue_tiled=False)
+    assert exc_ns.value.code == "non_square_tiles"
+
+
+def test_horizon_skirt_and_review_fixes(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import horizon
+
+    # 1. Auto mode: smooth continuation passes <5 m seam and keeps hero border un-depressed
+    hero = np.full((64, 64), 0.28, dtype=np.float32)  # 700 m on 2500 m relief
+    out_auto = horizon.prepare_horizon(
+        hero,
+        (-2500.0, 2500.0, -2500.0, 2500.0),
+        relief_m=2500.0,
+        base_altitude_m=0.0,
+        out_folder=tmp_path / "auto",
+        name="hero",
+        horizon_source="auto",
+        horizon_res=256,
+    )
+    assert out_auto["seam_under_5m"] is True
+    assert out_auto["seam_median_m"] < 2.0
+    # Verify interior depression is inset (center is depressed, hero border is not dropped by 50 m)
+    with Image.open(out_auto["height_file"]) as img:
+        arr01 = np.asarray(img, dtype=np.float32) / 65535.0
+    recon_m = arr01 * out_auto["relief_m"] + out_auto["base_altitude_m"]
+    center_m = float(recon_m[128, 128])
+    # Hero border sits at 1/3 and 2/3 of the 3x-wide grid (~index 85 and 170)
+    border_m = float(recon_m[85, 128])
+    assert abs(border_m - 700.0) < 3.0
+    assert center_m < 700.0 - 20.0
+
+    # 2. All-white external image (~1800 m raw mismatch) MUST fail seam_under_5m
+    white_path = tmp_path / "all_white.png"
+    Image.fromarray(np.full((64, 64), 65535, dtype=np.uint16)).save(white_path)
+    out_bad = horizon.prepare_horizon(
+        hero,
+        (-2500.0, 2500.0, -2500.0, 2500.0),
+        relief_m=2500.0,
+        base_altitude_m=0.0,
+        out_folder=tmp_path / "white",
+        name="hero",
+        horizon_source=str(white_path),
+        horizon_res=256,
+    )
+    assert out_bad["raw_seam_median_m"] > 1500.0
+    assert out_bad["seam_under_5m"] is False
+
+    # 3. External DEM in raw metres (float32 TIFF) is NOT clipped to a flat plateau
+    dem_path = tmp_path / "dem_metres.tif"
+    yy, xx = np.meshgrid(np.linspace(0, 1, 64), np.linspace(0, 1, 64), indexing="ij")
+    dem_m = (600.0 + 400.0 * xx + 200.0 * yy).astype(np.float32)
+    Image.fromarray(dem_m, mode="F").save(dem_path)
+    out_dem = horizon.prepare_horizon(
+        hero,
+        (-2500.0, 2500.0, -2500.0, 2500.0),
+        relief_m=2500.0,
+        base_altitude_m=0.0,
+        out_folder=tmp_path / "dem",
+        name="hero",
+        horizon_source=str(dem_path),
+        horizon_res=256,
+    )
+    assert out_dem["external_units"] == "metres"
+    assert any("metres" in n for n in out_dem["notes"])
+    with Image.open(out_dem["height_file"]) as img:
+        dem_arr01 = np.asarray(img, dtype=np.float32) / 65535.0
+    dem_out_m = dem_arr01 * out_dem["relief_m"] + out_dem["base_altitude_m"]
+    # Outer pixels should reflect the 600..1200 m DEM gradient, not a flat 2500 m plateau
+    assert float(dem_out_m[0, :].max()) < 1500.0
+    assert float(dem_out_m[0, :].std()) > 20.0

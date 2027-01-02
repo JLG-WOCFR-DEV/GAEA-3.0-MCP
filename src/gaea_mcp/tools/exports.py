@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..config import Config, get_config
-from ..core import blender, formats, views
+from ..core import blender, formats, houdini, unreal, views
 from ..core import features as ft
 from ..core import graph as g
 from ..core import housekeeping as hk
@@ -31,7 +31,16 @@ from ..core.templates import get_templates
 from ..strict import make_strict
 from .common import guard, need, open_terrain, reply, save, to_json
 
-ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset", "to_blender"]
+ExportsAction = Literal[
+    "list",
+    "mark_node",
+    "mark_port",
+    "add_export_node",
+    "apply_preset",
+    "to_blender",
+    "to_houdini",
+    "to_unreal",
+]
 Preset = Literal["unreal", "unity", "blender", "houdini"]
 Intent = Literal["Heightfield", "Mask", "Color"]
 # File extensions Swarm 2.3.0.1 and 3.0.0.3000 wrote in test builds; other formats are shown by name only.
@@ -325,6 +334,58 @@ def _build_of(file: str, cfg: Config) -> Path:
     return build
 
 
+def to_houdini(
+    file: str,
+    save_to: str | None = None,
+    name: str | None = None,
+    usd: bool = True,
+    mesh_lod: float | None = None,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
+    copy_maps: bool = False,
+    houdini_version: str | None = None,
+    horizon_file: str | None = None,
+    detail: bool = False,
+) -> str:
+    """Assemble a single or tiled build into a verified Houdini SOP HeightField + Solaris USD scene."""
+    cfg = get_config()
+    build = _build_of(file, cfg)
+    label = clean_name(name or build.name)
+    folder = target_dir(save_to, cfg) / f"{label}_houdini"
+    check_write_folder(folder, cfg)
+    made = houdini.make_scene(
+        build,
+        folder,
+        label,
+        usd=usd,
+        mesh_lod=mesh_lod,
+        tiles_x=tiles_x,
+        tiles_y=tiles_y,
+        copy_maps=copy_maps,
+        houdini_version=houdini_version,
+        horizon_file=horizon_file,
+        cfg=cfg,
+    )
+    if detail:
+        return to_json(made)
+    sc_info = made["scale"]
+    mesh = made["mesh"]
+    bad = [k for k, ok in made["checks"].items() if not ok]
+    lines = [
+        f"hip: {made['hip_file']} (Houdini {made['houdini_version']})",
+        f"usd: {made['usd_file']} ({hk.show_size(made['usd']['bytes'])})"
+        if made.get("usd_file") and made.get("usd")
+        else "",
+        f"tiles: {made['assembled_tiles']} of {made['grid_tiles'][0]}x{made['grid_tiles'][1]} "
+        f"({made['tile_px'][0]}x{made['tile_px'][1]} px each), layers: {', '.join(made['layers'])}",
+        f"measured mesh: {mesh['span_x_m']:g} x {mesh['span_z_m']:g} m, "
+        f"Y {mesh['y_min_m']:g}..{mesh['y_max_m']:g} m ({mesh['prims']:,} polys @ lod {made['mesh_lod']:g}) "
+        f"[expected {sc_info['expected_span_x_m']:g} x {sc_info['expected_span_z_m']:g} m]",
+        f"checks: {'PASS' if not bad else 'WARN (' + ', '.join(bad) + ')'}",
+    ]
+    return reply([line for line in lines if line])
+
+
 def to_blender(
     file: str,
     save_to: str | None = None,
@@ -332,6 +393,7 @@ def to_blender(
     river: bool = True,
     sun: list[float] | None = None,
     vertices: int | None = None,
+    horizon_file: str | None = None,
     detail: bool = False,
 ) -> str:
     """A build as a Blender scene; the saved file is opened again and measured."""
@@ -341,7 +403,14 @@ def to_blender(
     folder = target_dir(save_to, cfg) / f"{label}_blender"
     check_write_folder(folder, cfg)
     made = blender.make_scene(
-        build, folder, label, river, (sun[0], sun[1]) if sun else (161.0, 55.0), vertices, cfg=cfg
+        build,
+        folder,
+        label,
+        river,
+        (sun[0], sun[1]) if sun else (161.0, 55.0),
+        vertices,
+        horizon_file=horizon_file,
+        cfg=cfg,
     )
     if detail:
         return to_json(made)
@@ -371,6 +440,55 @@ def to_blender(
     )
 
 
+def to_unreal(
+    file: str,
+    save_to: str | None = None,
+    name: str | None = None,
+    ue_size: int | None = None,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
+    ue_tiled: bool = False,
+    detail: bool = False,
+) -> str:
+    """Export a Gaea build as a verified UE5 Landscape package (single or tiled)."""
+    cfg = get_config()
+    build = _build_of(file, cfg)
+    label = clean_name(name or build.name)
+    folder = target_dir(save_to, cfg) / f"{label}_unreal"
+    check_write_folder(folder, cfg)
+    made = unreal.export_unreal(
+        build,
+        folder,
+        label,
+        ue_size=ue_size,
+        tiles_x=tiles_x,
+        tiles_y=tiles_y,
+        ue_tiled=ue_tiled,
+        cfg=cfg,
+    )
+    if detail:
+        return to_json(made)
+    bad = [k for k, ok in made["checks"].items() if not ok]
+    notes = [f"note: {n}" for n in made.get("notes", [])]
+    if made["mode"] == "world_partition_tiled":
+        return reply(
+            [
+                f"unreal meta: {made['meta_file']} (tiled Landscapes, {made['exported_tiles']} tiles)",
+                f"ue_size: {made['ue_size']} per tile, scale_cm: {made['scale_cm']}",
+                f"seams: median {made['seam_median_m']:g} m, max {made['seam_max_m']:g} m",
+                f"checks: {'PASS' if not bad else 'WARN (' + ', '.join(bad) + ')'}",
+                *notes,
+            ]
+        )
+    return reply(
+        [
+            f"unreal meta: {made['meta_file']} (single Landscape)",
+            f"height: {made['r16']} (+ .png), ue_size: {made['ue_size']}, scale_cm: {made['scale_cm']}",
+            f"normal: {made['macro_normal']}, max_delta_m: {made['max_delta_m']:g}",
+            f"checks: {'PASS' if not bad else 'WARN (' + ', '.join(bad) + ')'}",
+            *notes,
+        ]
+    )
 def edit_exports(
     action: str,
     file: str,
@@ -430,14 +548,16 @@ def register(mcp: MCPServer) -> None:
     def exports(
         action: Annotated[
             ExportsAction,
-            Field(description="list | mark_node | mark_port | add_export_node | apply_preset | to_blender"),
+            Field(
+                description="list | mark_node | mark_port | add_export_node | apply_preset"
+                " | to_blender | to_houdini | to_unreal"
+            ),
         ],
         file: Annotated[
             str,
             Field(
                 max_length=260,
-                description="terrain name (alpine or alpine_v003) or path; to_blender: also a job id or a "
-                "build folder",
+                description="terrain name or path; to_blender / to_houdini / to_unreal: also job/build",
             ),
         ],
         node: Annotated[int | str | None, Field(description="node id or name")] = None,
@@ -492,12 +612,73 @@ def register(mcp: MCPServer) -> None:
                 ge=64, le=4096, description="to_blender: grid points per side; default: map size, max 2048"
             ),
         ] = None,
+        usd: Annotated[
+            bool, Field(description="to_houdini: export flattened Solaris USD (.usdc) alongside .hip*")
+        ] = True,
+        mesh_lod: Annotated[
+            float | None,
+            Field(ge=0.01, le=1.0, description="to_houdini: polygon mesh density 0.01..1.0 (default auto)"),
+        ] = None,
+        tiles_x: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="to_houdini (tiled): 0-based tile X columns to assemble"),
+        ] = None,
+        tiles_y: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="to_houdini (tiled): 0-based tile Y rows to assemble"),
+        ] = None,
+        copy_maps: Annotated[
+            bool, Field(description="to_houdini: copy textures/EXRs into scene maps/ folder")
+        ] = False,
+        houdini_version: Annotated[
+            str | None, Field(max_length=20, description="to_houdini: e.g. '21.0' to target Houdini 21.0")
+        ] = None,
+        ue_size: Annotated[
+            int | None,
+            Field(description="to_unreal: UE5 Landscape size (127, 253, 505, 1009, 2017, 4033, 8129)"),
+        ] = None,
+        ue_tiled: Annotated[
+            bool, Field(description="to_unreal: export per-tile Landscape heightmaps with shared borders")
+        ] = False,
+        horizon_file: Annotated[
+            str | None,
+            Field(
+                max_length=260,
+                description="to_houdini / to_blender: 'auto' or path to outer horizon heightmap/build",
+            ),
+        ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
     ) -> str:
-        """What a build writes: list, mark nodes or ports, Export nodes, engine presets, a Blender scene."""
+        """What a build writes: list, mark nodes or ports, Export nodes, presets, Blender/Houdini/Unreal."""
         if action == "to_blender":
             return guard(
-                "exports", action, lambda: to_blender(file, save_to, name, river, sun, vertices, detail)
+                "exports",
+                action,
+                lambda: to_blender(file, save_to, name, river, sun, vertices, horizon_file, detail),
+            )
+        if action == "to_houdini":
+            return guard(
+                "exports",
+                action,
+                lambda: to_houdini(
+                    file,
+                    save_to,
+                    name,
+                    usd,
+                    mesh_lod,
+                    tiles_x,
+                    tiles_y,
+                    copy_maps,
+                    houdini_version,
+                    horizon_file,
+                    detail,
+                ),
+            )
+        if action == "to_unreal":
+            return guard(
+                "exports",
+                action,
+                lambda: to_unreal(file, save_to, name, ue_size, tiles_x, tiles_y, ue_tiled, detail),
             )
         return guard(
             "exports",
