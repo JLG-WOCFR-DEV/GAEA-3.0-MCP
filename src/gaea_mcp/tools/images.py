@@ -183,8 +183,7 @@ def package(file: str | None, job: str | None, name: str | None, detail: bool) -
     else:
         terrain = resolve_terrain(file, cfg)
         build = hk.find_build(terrain, cfg)
-    swept = sorted(build.glob("*.terrain")) if build else []
-    terrain = swept[0] if swept else terrain
+    terrain = hk.built_terrain(build, terrain) if build else terrain
     files = hk.build_files(build) if build and build.is_dir() else []
     made = im.package(terrain if terrain.is_file() else None, files, build, name or terrain.stem, extra, cfg)
     if detail:

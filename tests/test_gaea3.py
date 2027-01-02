@@ -1702,3 +1702,17 @@ def test_pr9_review_regressions_facets_canopy_gps_and_file_safety(cfg, tmp_path:
             assert f1["mask_file"] != f2["mask_file"]
 
     asyncio.run(_test_images_safety())
+
+
+def test_promote_keeps_the_terrain_not_the_gaea3_build_copy(tmp_path: Path) -> None:
+    """Promoting ``.build.terrain`` named every project file ``.build`` and kept the sandbox as its output."""
+    from gaea_mcp.core import housekeeping as hk
+    from gaea_mcp.core.swarm import BUILD_COPY
+
+    terrain, build = tmp_path / "alpine_v001.terrain", tmp_path / "builds" / "alpine_v001"
+    build.mkdir(parents=True)
+    (build / BUILD_COPY).write_text("{}", encoding="utf-8")
+    assert hk.built_terrain(build, terrain) == terrain
+    swept = build / "alpine_v001_s2.terrain"  # a sweep: its own edited copy wins
+    swept.write_text("{}", encoding="utf-8")
+    assert hk.built_terrain(build, terrain) == swept

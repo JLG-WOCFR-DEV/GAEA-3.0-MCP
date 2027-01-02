@@ -45,7 +45,7 @@ from .sandbox import (
     target_dir,
 )
 from .serializer import glob_escape, read_terrain
-from .swarm import ACTIVE, BUILD_ARTIFACTS_DIR, JOB_FILE, SIDE_FILES, get_manager
+from .swarm import ACTIVE, BUILD_ARTIFACTS_DIR, BUILD_COPY, JOB_FILE, SIDE_FILES, get_manager
 from .views import output_kinds
 
 log = logging.getLogger("gaea_mcp.housekeeping")
@@ -425,6 +425,15 @@ def find_build(terrain: Path, cfg: Config) -> Path | None:
     return max(found)[1] if found else None
 
 
+def built_terrain(build: Path, terrain: Path) -> Path:
+    """The terrain to keep with ``build``: the edited copy a sweep leaves in its folder, else ``terrain``.
+
+    Gaea 3's ``.build.terrain`` is never it: its output folder is the build folder itself.
+    """
+    swept = sorted(p for p in build.glob("*.terrain") if p.name != BUILD_COPY)
+    return swept[0] if swept else terrain
+
+
 def build_files(build: Path) -> list[Path]:
     """The output files of a build folder (not the MCP's own records, not a swept terrain copy)."""
     return sorted(
@@ -553,8 +562,7 @@ def promote_plan(
     else:
         raise GaeaError("not_promotable", f"{item.key} is a {item.kind}", "promote a terrain or a build")
     if build is not None:
-        swept = sorted(build.glob("*.terrain"))  # a sweep builds an edited copy that lives in its folder
-        terrain = swept[0] if swept else terrain
+        terrain = built_terrain(build, terrain)
     folder = target_dir(project, cfg, check=False)
     if cfg.is_protected(folder):
         raise GaeaError("path_read_only", f"{folder} is never written", "name a folder of your own")
