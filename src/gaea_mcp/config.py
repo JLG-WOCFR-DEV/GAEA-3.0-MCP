@@ -103,6 +103,7 @@ class Config:
         0.0  # 95% of a build must stay this close to its survey; 0: 0.2% of the relief
     )
     blender_path: str = ""  # blender.exe; empty: the newest one in Program Files
+    houdini_path: str = ""  # hython.exe or Houdini folder; empty: newest in Program Files
 
     @property
     def swarm_exe(self) -> Path:

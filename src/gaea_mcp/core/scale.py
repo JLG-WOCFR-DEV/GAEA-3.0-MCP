@@ -108,12 +108,41 @@ def _part(data: dict[str, Any], key: str) -> dict[str, Any]:
     return found if isinstance(found, dict) else {}
 
 
+def _report_project(folder: Path) -> Path | None:
+    """Terrain path recorded by Gaea 3 Swarm's ``report.txt`` (`Project: <path>`)."""
+    report = folder / "report.txt"
+    if not report.is_file():
+        return None
+    try:
+        for line in report.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            key, _, val = line.partition(":")
+            if key.strip() == "Project" and val.strip():
+                return Path(val.strip())
+    except OSError:
+        return None
+    return None
+
+
+def build_root_of(path: Path) -> Path:
+    """The build root folder containing ``path`` (walks up out of ``converted`` or ``NodeSubFolder``)."""
+    folder = path if path.is_dir() else path.parent
+    markers = (MANIFEST_FILE, ".job.json", ".build.terrain", "report.txt", "swarm.txt")
+    for candidate in (folder, folder.parent):
+        if any((candidate / m).is_file() for m in markers):
+            return candidate
+    return folder.parent if folder.name == "converted" else folder
+
+
 def terrain_of_build(folder: Path) -> dict[str, Any] | None:
-    """The terrain a build folder was made from: Swarm's own copy, a swept copy, or the job's file."""
-    recorded = _json(folder / ".job.json").get("terrain")
-    names = [folder / ".build.terrain", *sorted(folder.glob("*.terrain"))]
+    """The terrain a build folder was made from: Swarm's copy, job record, or Swarm's report.txt."""
+    root = build_root_of(folder)
+    recorded = _json(root / ".job.json").get("terrain")
+    names = [root / ".build.terrain", *sorted(root.glob("*.terrain"))]
     if isinstance(recorded, str) and recorded:
         names.append(Path(recorded))
+    from_report = _report_project(root)
+    if from_report is not None:
+        names.append(from_report)
     for path in names:
         if path.is_file():
             try:
@@ -139,7 +168,7 @@ def for_output(path: Path, width_m: float | None = None, relief_m: float | None 
     if width_m is not None or relief_m is not None:
         both = dimensions(width_m, relief_m)
         return TerrainScale(both["Width"], both["Height"], None, "given")
-    folder = path.parent.parent if path.parent.name == "converted" else path.parent
+    folder = build_root_of(path)
     data = _json(folder / MANIFEST_FILE)
     stored, elevation = _part(data, "scale"), _part(data, "elevation")
     width, relief, source = _metres(stored.get("width_m")), _metres(stored.get("relief_m")), "manifest"

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config, get_config
-from . import imaging
+from . import imaging, tiles
 from .errors import GaeaError
 from .sandbox import (
     DAY,
@@ -437,9 +437,15 @@ def build_files(build: Path) -> list[Path]:
     )
 
 
-def select_outputs(build: Path, terrain: Path, outputs: str | list[str]) -> list[Path]:
-    """``all`` | ``height`` | ``color`` | file names (with or without extension, or a part of the name)."""
-    files = build_files(build)
+def select_outputs(
+    build: Path,
+    terrain: Path,
+    outputs: str | list[str],
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
+) -> list[Path]:
+    """``all`` | ``height`` | ``color`` | file names, optionally filtered to 0-based tile cols/rows."""
+    files = tiles.filter_files_by_tiles(build_files(build), tiles_x, tiles_y)
     if outputs == "all":
         return files
     if isinstance(outputs, str) and outputs not in ("height", "color"):
@@ -463,7 +469,9 @@ def select_outputs(build: Path, terrain: Path, outputs: str | list[str]) -> list
     for path in files:
         if path.suffix.lower() not in imaging.IMAGE_SUFFIXES:
             continue
-        kind = kinds.get(path.stem.lower(), "height")
+        parsed = tiles.parse_tile_stem(path.stem)
+        stem_key = (parsed[0] if parsed else path.stem).lower()
+        kind = kinds.get(stem_key, "height")
         if kind != "mask" and imaging.is_color_file(path):
             kind = "color"
         if kind == outputs:
@@ -478,6 +486,8 @@ def promote(
     name: str | None = None,
     cfg: Config | None = None,
     overwrite: bool = False,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
 ) -> dict[str, Any]:
     """Copy a sandbox terrain (and outputs of its build) into a project folder as the next version.
 
@@ -487,7 +497,7 @@ def promote(
     the user); a project without one gets a first version as usual.
     """
     cfg = cfg or get_config()
-    plan = promote_plan(ref, project, outputs, name, cfg)
+    plan = promote_plan(ref, project, outputs, name, cfg, tiles_x=tiles_x, tiles_y=tiles_y)
     terrain, build, folder, base, chosen = (plan[k] for k in ("terrain", "build", "folder", "base", "chosen"))
     replaced: Path | None = plan["existing"] if overwrite else None
     if replaced is not None:
@@ -531,6 +541,8 @@ def promote_plan(
     outputs: str | list[str] | None = None,
     name: str | None = None,
     cfg: Config | None = None,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
 ) -> dict[str, Any]:
     """What ``promote`` would do, without doing it: source terrain, build, project folder, base name,
     chosen outputs, ``existing`` (the newest version of that name already in the project, or None)."""
@@ -561,8 +573,8 @@ def promote_plan(
     base = clean_name(name or terrain.stem)
     chosen: list[Path] = []
     if build is not None:
-        chosen = select_outputs(build, terrain, outputs or "all")
-    elif outputs:
+        chosen = select_outputs(build, terrain, outputs or "all", tiles_x=tiles_x, tiles_y=tiles_y)
+    elif outputs or tiles_x is not None or tiles_y is not None:
         raise GaeaError("no_outputs", f"{terrain.name} has no finished build", "build start, then promote")
     floor = 0
     for path in (folder / "outputs").glob(f"{glob_escape(base)}_v*"):

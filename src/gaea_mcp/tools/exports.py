@@ -19,7 +19,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from ..config import Config, get_config
-from ..core import blender, formats, views
+from ..core import blender, formats, houdini, lookdev, views
 from ..core import features as ft
 from ..core import graph as g
 from ..core import housekeeping as hk
@@ -31,7 +31,16 @@ from ..core.templates import get_templates
 from ..strict import make_strict
 from .common import guard, need, open_terrain, reply, save, to_json
 
-ExportsAction = Literal["list", "mark_node", "mark_port", "add_export_node", "apply_preset", "to_blender"]
+ExportsAction = Literal[
+    "list",
+    "mark_node",
+    "mark_port",
+    "add_export_node",
+    "apply_preset",
+    "to_blender",
+    "to_houdini",
+    "lookdev",
+]
 Preset = Literal["unreal", "unity", "blender", "houdini"]
 Intent = Literal["Heightfield", "Mask", "Color"]
 # File extensions Swarm 2.3.0.1 and 3.0.0.3000 wrote in test builds; other formats are shown by name only.
@@ -325,6 +334,56 @@ def _build_of(file: str, cfg: Config) -> Path:
     return build
 
 
+def to_houdini(
+    file: str,
+    save_to: str | None = None,
+    name: str | None = None,
+    usd: bool = True,
+    mesh_lod: float | None = None,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
+    copy_maps: bool = False,
+    houdini_version: str | None = None,
+    detail: bool = False,
+) -> str:
+    """Assemble a single or tiled build into a verified Houdini SOP HeightField + Solaris USD scene."""
+    cfg = get_config()
+    build = _build_of(file, cfg)
+    label = clean_name(name or build.name)
+    folder = target_dir(save_to, cfg) / f"{label}_houdini"
+    check_write_folder(folder, cfg)
+    made = houdini.make_scene(
+        build,
+        folder,
+        label,
+        usd=usd,
+        mesh_lod=mesh_lod,
+        tiles_x=tiles_x,
+        tiles_y=tiles_y,
+        copy_maps=copy_maps,
+        houdini_version=houdini_version,
+        cfg=cfg,
+    )
+    if detail:
+        return to_json(made)
+    sc_info = made["scale"]
+    mesh = made["mesh"]
+    bad = [k for k, ok in made["checks"].items() if not ok]
+    lines = [
+        f"hip: {made['hip_file']} (Houdini {made['houdini_version']})",
+        f"usd: {made['usd_file']} ({hk.show_size(made['usd']['bytes'])})"
+        if made.get("usd_file") and made.get("usd")
+        else "",
+        f"tiles: {made['assembled_tiles']} of {made['grid_tiles'][0]}x{made['grid_tiles'][1]} "
+        f"({made['tile_px'][0]}x{made['tile_px'][1]} px each), layers: {', '.join(made['layers'])}",
+        f"measured mesh: {mesh['span_x_m']:g} x {mesh['span_z_m']:g} m, "
+        f"Y {mesh['y_min_m']:g}..{mesh['y_max_m']:g} m ({mesh['prims']:,} polys @ lod {made['mesh_lod']:g}) "
+        f"[expected {sc_info['expected_span_x_m']:g} x {sc_info['expected_span_z_m']:g} m]",
+        f"checks: {'PASS' if not bad else 'WARN (' + ', '.join(bad) + ')'}",
+    ]
+    return reply([line for line in lines if line])
+
+
 def to_blender(
     file: str,
     save_to: str | None = None,
@@ -367,6 +426,54 @@ def to_blender(
             f"warning: these checks failed: {', '.join(failed)}" if failed else "all checks passed",
             f"picture: {made['preview']}" if made["preview"] else "",
             *(f"note: {note}" for note in made["notes"]),
+        ]
+    )
+
+
+def to_lookdev(
+    file: str,
+    save_to: str | None = None,
+    name: str | None = None,
+    lighting: str = "golden_grazing",
+    samples: int = 16,
+    lookdev_params: dict[str, Any] | None = None,
+    houdini_version: str | None = None,
+    detail: bool = False,
+) -> str:
+    """Render a locked 2x2 Solaris Karma XPU lookdev contact sheet from a USD or build folder."""
+    cfg = get_config()
+    text = file.strip().strip('"')
+    candidate = Path(text)
+    if candidate.is_absolute() and candidate.suffix.lower() in (".usd", ".usda", ".usdc"):
+        source = candidate
+        label = clean_name(name or source.stem)
+        if save_to:
+            out_dir = target_dir(save_to, cfg) / f"{label}_lookdev"
+        else:
+            out_dir = source.parent
+    else:
+        source = _build_of(file, cfg)
+        label = clean_name(name or source.name)
+        out_dir = target_dir(save_to, cfg) / f"{label}_lookdev"
+    check_write_folder(out_dir, cfg)
+    made = lookdev.render_lookdev(
+        source,
+        output_dir=out_dir,
+        name=label,
+        lighting=lighting,
+        samples=samples,
+        lookdev_params=lookdev_params,
+        houdini_version=houdini_version,
+        cfg=cfg,
+    )
+    if detail:
+        return to_json(made)
+    return reply(
+        [
+            f"lookdev sheet: {made['sheet']}",
+            f"rig: {made['rig_usda']} ({'cached' if made['rig_cached'] else 'rebuilt'})",
+            f"overrides: {made['overrides_usda']}",
+            f"render: {made['renderer']} {made['samples']} spp, {made['lighting']}, {made['render_s']}s",
         ]
     )
 
@@ -430,14 +537,16 @@ def register(mcp: MCPServer) -> None:
     def exports(
         action: Annotated[
             ExportsAction,
-            Field(description="list | mark_node | mark_port | add_export_node | apply_preset | to_blender"),
+            Field(
+                description="list | mark_node | mark_port | add_export_node | apply_preset"
+                " | to_blender | to_houdini | lookdev"
+            ),
         ],
         file: Annotated[
             str,
             Field(
                 max_length=260,
-                description="terrain name (alpine or alpine_v003) or path; to_blender: also a job id or a "
-                "build folder",
+                description="terrain name or path; to_blender / to_houdini: also a job id or build folder",
             ),
         ],
         node: Annotated[int | str | None, Field(description="node id or name")] = None,
@@ -492,12 +601,62 @@ def register(mcp: MCPServer) -> None:
                 ge=64, le=4096, description="to_blender: grid points per side; default: map size, max 2048"
             ),
         ] = None,
+        usd: Annotated[
+            bool, Field(description="to_houdini: export flattened Solaris USD (.usdc) alongside .hip*")
+        ] = True,
+        mesh_lod: Annotated[
+            float | None,
+            Field(ge=0.01, le=1.0, description="to_houdini: polygon mesh density 0.01..1.0 (default auto)"),
+        ] = None,
+        tiles_x: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="to_houdini (tiled): 0-based tile X columns to assemble"),
+        ] = None,
+        tiles_y: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="to_houdini (tiled): 0-based tile Y rows to assemble"),
+        ] = None,
+        copy_maps: Annotated[
+            bool, Field(description="to_houdini: copy textures/EXRs into scene maps/ folder")
+        ] = False,
+        houdini_version: Annotated[
+            str | None, Field(max_length=20, description="to_houdini: e.g. '21.0' to target Houdini 21.0")
+        ] = None,
+        lighting: Annotated[
+            Literal["golden_grazing", "neutral_overcast"],
+            Field(description="lookdev: Solaris lighting rig variant"),
+        ] = "golden_grazing",
+        samples: Annotated[
+            int, Field(ge=4, le=256, description="lookdev: Karma XPU pixel samples")
+        ] = 16,
+        lookdev_params: Annotated[
+            dict[str, Any] | None,
+            Field(
+                description="lookdev: MaterialX overrides (cliff_tint, strata_strength, flow_darkening …)"
+            ),
+        ] = None,
         detail: Annotated[bool, Field(description="JSON result")] = False,
     ) -> str:
-        """What a build writes: list, mark nodes or ports, Export nodes, engine presets, a Blender scene."""
+        """What a build writes: list, mark nodes/ports, Export nodes, presets, Blender/Houdini/lookdev."""
         if action == "to_blender":
             return guard(
                 "exports", action, lambda: to_blender(file, save_to, name, river, sun, vertices, detail)
+            )
+        if action == "to_houdini":
+            return guard(
+                "exports",
+                action,
+                lambda: to_houdini(
+                    file, save_to, name, usd, mesh_lod, tiles_x, tiles_y, copy_maps, houdini_version, detail
+                ),
+            )
+        if action == "lookdev":
+            return guard(
+                "exports",
+                action,
+                lambda: to_lookdev(
+                    file, save_to, name, lighting, samples, lookdev_params, houdini_version, detail
+                ),
             )
         return guard(
             "exports",

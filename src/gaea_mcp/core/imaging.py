@@ -55,24 +55,22 @@ def _bad(path: Path, why: str, fix: str = "export the node as PNG16 or TIFF16") 
     return GaeaError("image_unreadable", f"{path.name}: {why}", fix)
 
 
-def read_exr(path: Path) -> np.ndarray:
-    """An OpenEXR scan-line image as float32, H×W×C with channels in file (alphabetical) order."""
-    raw = path.read_bytes()
-    if len(raw) < 16 or struct.unpack_from("<i", raw, 0)[0] != EXR_MAGIC:
+def _parse_exr_header(buf: bytes, path: Path) -> tuple[dict[str, bytes], list[tuple[str, np.dtype]], int]:
+    if len(buf) < 16 or struct.unpack_from("<i", buf, 0)[0] != EXR_MAGIC:
         raise _bad(path, "not an OpenEXR file")
-    flags = struct.unpack_from("<i", raw, 4)[0]
+    flags = struct.unpack_from("<i", buf, 4)[0]
     if flags & 0x1E00:  # tiled, long names, deep data, multi-part
         raise _bad(path, "tiled or multi-part EXR is not supported")
     pos = 8
     attrs: dict[str, bytes] = {}
-    while raw[pos] != 0:
-        end = raw.index(b"\0", pos)
-        name = raw[pos:end].decode("latin-1")
+    while buf[pos] != 0:
+        end = buf.index(b"\0", pos)
+        name = buf[pos:end].decode("latin-1")
         pos = end + 1
-        end = raw.index(b"\0", pos)
+        end = buf.index(b"\0", pos)
         pos = end + 1
-        size = struct.unpack_from("<i", raw, pos)[0]
-        attrs[name] = raw[pos + 4 : pos + 4 + size]
+        size = struct.unpack_from("<i", buf, pos)[0]
+        attrs[name] = buf[pos + 4 : pos + 4 + size]
         pos += 4 + size
     pos += 1
     channels: list[tuple[str, np.dtype]] = []
@@ -85,6 +83,55 @@ def read_exr(path: Path) -> np.ndarray:
             raise _bad(path, "sub-sampled or unknown channel type")
         channels.append((block[at:end].decode("latin-1"), EXR_TYPES[kind]))
         at = end + 17
+    return attrs, channels, pos
+
+
+def image_dimensions(path: Path) -> tuple[int, int]:
+    """Return ``(height, width)`` of an image output by reading only its header."""
+    suffix = path.suffix.lower()
+    if suffix == ".exr":
+        with path.open("rb") as fh:
+            head = fh.read(16384)
+        attrs, _, _ = _parse_exr_header(head, path)
+        x0, y0, x1, y1 = struct.unpack("<4i", attrs["dataWindow"])
+        return (y1 - y0 + 1, x1 - x0 + 1)
+    if suffix in (".tif", ".tiff"):
+        import tifffile
+
+        with tifffile.TiffFile(path) as tif:
+            shape = tif.pages[0].shape
+        return (int(shape[0]), int(shape[1]))
+    with PILImage.open(path) as img:
+        return (img.height, img.width)
+
+
+def read_exr(path: Path, step: int = 1) -> np.ndarray:
+    """An OpenEXR scan-line image as float32, H×W×C with channels in file (alphabetical) order."""
+    if step > 1:
+        with path.open("rb") as fh:
+            head = fh.read(16384)
+            attrs, channels, pos = _parse_exr_header(head, path)
+            compression = attrs["compression"][0]
+            if compression == 0:
+                x0, y0, x1, y1 = struct.unpack("<4i", attrs["dataWindow"])
+                width, height = x1 - x0 + 1, y1 - y0 + 1
+                fh.seek(pos)
+                offsets = struct.unpack(f"<{height}Q", fh.read(height * 8))
+                row_bytes = sum(kind.itemsize for _, kind in channels) * width
+                sampled_rows = range(0, height, step)
+                out_w = len(range(0, width, step))
+                out = np.zeros((len(sampled_rows), out_w, len(channels)), dtype=np.float32)
+                for out_r, src_r in enumerate(sampled_rows):
+                    fh.seek(offsets[src_r] + 8)
+                    row_buf = fh.read(row_bytes)
+                    at = 0
+                    for index, (_, kind) in enumerate(channels):
+                        line = np.frombuffer(row_buf, dtype=kind, count=width, offset=at)
+                        out[out_r, :, index] = line[::step]
+                        at += kind.itemsize * width
+                return out
+    raw = path.read_bytes()
+    attrs, channels, pos = _parse_exr_header(raw, path)
     compression = attrs["compression"][0]
     if compression not in (0, 2, 3):
         raise _bad(path, f"EXR compression {compression} is not supported")
@@ -111,18 +158,19 @@ def read_exr(path: Path) -> np.ndarray:
             for index, (_, kind) in enumerate(channels):
                 out[y - y0 + row, :, index] = np.frombuffer(data, dtype=kind, count=width, offset=at)
                 at += kind.itemsize * width
-    return out
+    return out[::step, ::step] if step > 1 else out
 
 
-def load_image(path: str | Path) -> Loaded:
+def load_image(path: str | Path, step: int = 1) -> Loaded:
     """A build output as float data: integers scaled to 0..1, floats as stored."""
     path = Path(path)
     suffix = path.suffix.lower()
+    step = max(1, int(step))
     if not path.is_file():
         raise GaeaError("file_not_found", f"{path} not found", "use jobs outputs for the file names")
     try:
         if suffix == ".exr":
-            data, source = read_exr(path), "float32"
+            data, source = read_exr(path, step=step), "float32"
             if data.shape[2] >= 3:  # channels are stored alphabetically: (A) B G R
                 names = [name for name, _ in _exr_channels(path)]
                 order = [names.index(c) for c in ("R", "G", "B") if c in names]
@@ -131,12 +179,16 @@ def load_image(path: str | Path) -> Loaded:
             import tifffile
 
             raw = np.asarray(tifffile.imread(path))
+            if step > 1:
+                raw = raw[::step, ::step]
             data, source = _scale(raw), str(raw.dtype)
         elif suffix in (".png", ".jpg", ".jpeg"):
             with PILImage.open(path) as image:
                 if image.mode in ("P", "LA", "PA", "1"):
                     image = image.convert("RGBA" if "A" in image.mode else "RGB")
                 raw = np.asarray(image)
+            if step > 1:
+                raw = raw[::step, ::step]
             data, source = _scale(raw), str(raw.dtype)
         else:
             raise _bad(path, f"{suffix or 'this'} files cannot be previewed")
