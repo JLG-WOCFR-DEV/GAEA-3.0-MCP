@@ -1702,3 +1702,167 @@ def test_pr9_review_regressions_facets_canopy_gps_and_file_safety(cfg, tmp_path:
             assert f1["mask_file"] != f2["mask_file"]
 
     asyncio.run(_test_images_safety())
+
+
+def test_tiled_previews_mosaic_single_tile_and_corridor_filter(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import housekeeping as hk
+    from gaea_mcp.core import tiles
+    from gaea_mcp.core.errors import GaeaError
+    from gaea_mcp.tools.preview import make_preview
+
+    bdir = tmp_path / "tiled_canyon_001"
+    node_dir = bdir / "Mountain"
+    node_dir.mkdir(parents=True)
+    (bdir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 8000, "relief_m": 1000}}),
+        encoding="utf-8",
+    )
+    # 2x2 grid of 64x64 16-bit height tiles with a real slope
+    ramp = np.linspace(0, 50000, 64, dtype=np.uint16)
+    tile_img = np.tile(ramp, (64, 1))
+    for ty in range(2):
+        for tx in range(2):
+            Image.fromarray(tile_img).save(node_dir / f"canyon_height_Out_y{ty}_x{tx}.png")
+
+    mosaic = json.loads(str(make_preview("stats", file=str(bdir), detail=True)))
+    assert mosaic["kind"] == "height"
+    assert mosaic["tiles"] == [2, 2]
+    assert mosaic["width"] == 128
+    assert mosaic["height"] == 128
+    assert mosaic["scale"]["width_m"] == 8000.0
+
+    one_by_arg = json.loads(str(make_preview("stats", file=str(bdir), tile=[1, 1], detail=True)))
+    assert "tiles" not in one_by_arg
+    assert one_by_arg["width"] == 64
+    assert one_by_arg["scale"]["width_m"] == 4000.0
+
+    # Single tile passed directly via file= must report the same physical tile width and slope
+    one_by_file = json.loads(
+        str(make_preview("stats", file=str(node_dir / "canyon_height_Out_y1_x1.png"), detail=True))
+    )
+    assert one_by_file["width"] == 64
+    assert one_by_file["scale"]["width_m"] == 4000.0
+    assert one_by_file["mean_slope_deg"] == one_by_arg["mean_slope_deg"]
+
+    # Single tile alone in a folder still gets its grid width from .build.terrain (Gaea 3 CountPerAxis)
+    solo_dir = tmp_path / "solo_tile_build"
+    solo_dir.mkdir()
+    (solo_dir / "build_manifest.json").write_text(
+        json.dumps({"scale": {"width_m": 8000, "relief_m": 1000}}),
+        encoding="utf-8",
+    )
+    (solo_dir / ".build.terrain").write_text(
+        json.dumps(
+            {
+                "Assets": {
+                    "$values": [
+                        {
+                            "Terrain": {"Nodes": {}},
+                            "BuildDefinition": {
+                                "Sizing": {"Resolution": 4096},
+                                "Tiles": {"CountPerAxis": 4},
+                            },
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    solo_tile = solo_dir / "height_Out_y2_x1.png"
+    Image.fromarray(tile_img).save(solo_tile)
+    solo_stats = json.loads(str(make_preview("stats", file=str(solo_tile), detail=True)))
+    assert solo_stats["scale"]["width_m"] == 2000.0
+
+    # Corridor tile filtering keeps untiled files + requested X column only
+    all_files = [*hk.build_files(bdir), bdir / "build_manifest.json"]
+    kept = tiles.filter_files_by_tiles(all_files, tiles_x=[1])
+    kept_names = [p.name for p in kept]
+    assert "canyon_height_Out_y0_x1.png" in kept_names
+    assert "canyon_height_Out_y1_x1.png" in kept_names
+    assert "canyon_height_Out_y0_x0.png" not in kept_names
+    assert "build_manifest.json" in kept_names
+    with pytest.raises(GaeaError) as exc_info:
+        tiles.filter_files_by_tiles(all_files, tiles_x=[5])
+    assert exc_info.value.code == "unknown_tile"
+
+
+def test_tiled_previews_review_regressions(tmp_path: Path, g3_cfg) -> None:
+    import numpy as np
+    from PIL import Image
+
+    from gaea_mcp.core import tiles
+    from gaea_mcp.core.errors import GaeaError
+    from gaea_mcp.tools.preview import make_preview
+
+    # 1. Snow-first color mosaic: white (0, 0) tile must not turn the whole color mosaic grey
+    color_dir = tmp_path / "snow_first_color"
+    color_dir.mkdir()
+    white = np.full((32, 32, 3), 255, dtype=np.uint8)
+    red = np.zeros((32, 32, 3), dtype=np.uint8)
+    red[:, :, 0] = 220
+    red[:, :, 1] = 40
+    red[:, :, 2] = 40
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y0_x0.png")
+    Image.fromarray(red, mode="RGB").save(color_dir / "SatMap_Out_y0_x1.png")
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y1_x0.png")
+    Image.fromarray(white, mode="RGB").save(color_dir / "SatMap_Out_y1_x1.png")
+
+    logical, tsets = tiles.group_outputs(tiles.discover_image_files(color_dir), color_dir)
+    assert len(logical) == 1
+    loaded, (full_w, full_h) = tiles.load_mosaic(tsets[logical[0]])
+    assert (full_w, full_h) == (64, 64)
+    assert loaded.is_color is True
+    assert loaded.data.ndim == 3
+    assert float(loaded.data[:, :, 0].mean()) > float(loaded.data[:, :, 1].mean())
+
+    color_stats = json.loads(str(make_preview("stats", file=str(color_dir), detail=True)))
+    assert color_stats["kind"] == "color"
+
+    # 2. Missing column (3x3 without x=1) and missing single tile (2x2 without (1, 1)) refused on mosaic
+    gap_dir = tmp_path / "gap_col_build"
+    gap_dir.mkdir()
+    flat = np.full((16, 16), 30000, dtype=np.uint16)
+    for ty in range(3):
+        for tx in (0, 2):
+            Image.fromarray(flat).save(gap_dir / f"Height_Out_y{ty}_x{tx}.png")
+    with pytest.raises(GaeaError) as exc_gap:
+        make_preview("stats", file=str(gap_dir))
+    assert exc_gap.value.code == "missing_tiles"
+
+    partial_dir = tmp_path / "partial_2x2"
+    partial_dir.mkdir()
+    for tx, ty in ((0, 0), (1, 0), (0, 1)):
+        Image.fromarray(flat).save(partial_dir / f"Height_Out_y{ty}_x{tx}.png")
+    with pytest.raises(GaeaError) as exc_part:
+        make_preview("stats", file=str(partial_dir))
+    assert exc_part.value.code == "missing_tiles"
+    # Single-tile inspection still works on an incomplete build
+    ok_tile = json.loads(str(make_preview("stats", file=str(partial_dir), tile=[0, 0], detail=True)))
+    assert ok_tile["width"] == 16
+
+    # 3. NodeSubFolder duplicate filenames stay two separate logical outputs
+    dup_dir = tmp_path / "dup_subfolders"
+    (dup_dir / "Erosion").mkdir(parents=True)
+    (dup_dir / "Mountain").mkdir(parents=True)
+    low = np.full((16, 16), 10000, dtype=np.uint16)
+    high = np.full((16, 16), 50000, dtype=np.uint16)
+    for ty in range(2):
+        for tx in range(2):
+            Image.fromarray(low).save(dup_dir / "Erosion" / f"Height_Out_y{ty}_x{tx}.png")
+            Image.fromarray(high).save(dup_dir / "Mountain" / f"Height_Out_y{ty}_x{tx}.png")
+
+    all_rows = json.loads(str(make_preview("stats", file=str(dup_dir), output="all", detail=True)))
+    assert len(all_rows) == 2
+    erosion_only = json.loads(
+        str(make_preview("stats", file=str(dup_dir), output="Erosion/Height", detail=True))
+    )
+    mountain_only = json.loads(
+        str(make_preview("stats", file=str(dup_dir), output="Mountain/Height", detail=True))
+    )
+    assert "Erosion" in erosion_only["file"]
+    assert "Mountain" in mountain_only["file"]
+    assert mountain_only["mean"] > erosion_only["mean"]

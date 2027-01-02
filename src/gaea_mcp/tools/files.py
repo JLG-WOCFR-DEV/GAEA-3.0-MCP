@@ -572,6 +572,8 @@ def promote(
     overwrite: bool = False,
     answer: Any = None,
     confirm: bool = False,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
 ) -> str:
     question = _replace_question(path, project, outputs, name) if overwrite else None
     outside = _outside_question(path, project, outputs, name)
@@ -580,7 +582,7 @@ def promote(
     asked = "\n".join(q for q in (question, outside) if q)
     if asked and not must_confirm(answer, asked, confirm):
         return "not confirmed: nothing was promoted"
-    done = hk.promote(path, project, outputs, name, overwrite=overwrite)
+    done = hk.promote(path, project, outputs, name, overwrite=overwrite, tiles_x=tiles_x, tiles_y=tiles_y)
     if outside:
         sb.allow_folder(done["terrain"].parent)
     lines = [("replaced: " if done["replaced"] else "terrain: ") + str(done["terrain"])]
@@ -789,6 +791,8 @@ def manage_files(
     overwrite: bool = False,
     answer: Any = None,
     confirm: bool = False,
+    tiles_x: list[int] | None = None,
+    tiles_y: list[int] | None = None,
 ) -> str:
     """Every action except the confirmed clean-up (``clean_for_real``)."""
     if action == "list":
@@ -829,7 +833,17 @@ def manage_files(
     if action == "allow_folder":
         return allow_folder(target, answer, confirm)
     if action == "promote":
-        return promote(target, need(project, "project", action), outputs, name, overwrite, answer, confirm)
+        return promote(
+            target,
+            need(project, "project", action),
+            outputs,
+            name,
+            overwrite,
+            answer,
+            confirm,
+            tiles_x=tiles_x,
+            tiles_y=tiles_y,
+        )
     raise GaeaError("unknown_action", f"files has no action {action!r}", "see the action list")
 
 
@@ -867,6 +881,14 @@ def register(mcp: MCPServer) -> None:
         outputs: Annotated[
             Literal["all", "height", "color"] | list[str] | None,
             Field(description="promote: build outputs to copy; default all"),
+        ] = None,
+        tiles_x: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="promote (tiled build): 0-based tile X columns to keep"),
+        ] = None,
+        tiles_y: Annotated[
+            list[int] | None,
+            Field(max_length=64, description="promote (tiled build): 0-based tile Y rows to keep"),
         ] = None,
         days: Annotated[
             int | None, Field(ge=1, le=3650, description="list / sandbox_list: last N days (7)")
@@ -919,6 +941,8 @@ def register(mcp: MCPServer) -> None:
                 overwrite,
                 confirmed,
                 confirm,
+                tiles_x,
+                tiles_y,
             ),  # fmt: skip
         )
 
